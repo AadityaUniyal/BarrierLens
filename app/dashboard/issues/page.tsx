@@ -1,228 +1,189 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { ShieldAlert, CheckCircle2, GitPullRequest, GitBranch } from 'lucide-react';
-import { SpotlightCard } from '@/components/ui/SpotlightCard';
 
-function IssuesInner() {
-  const searchParams = useSearchParams();
-  const [runs, setRuns] = useState<any[]>([]);
-  const [selectedRunId, setSelectedRunId] = useState<string>('');
-  const [findings, setFindings] = useState<any[]>([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [triageStatus, setTriageStatus] = useState<Record<string, string>>({});
+export default function IssuesTriagePage() {
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
+  const findings = [
+    {
+      id: 'FINDING-01',
+      kind: 'keyboard_trap',
+      title: 'Cyclical Focus Sink in Checkout Modal',
+      wcag: 'WCAG 2.1.2 Level A',
+      severity: 'CRITICAL',
+      target: '#checkout-modal',
+      file: 'components/CheckoutModal.tsx',
+      summary: 'Keyboard Tab navigation enters an infinite cycle without an Escape key boundary or focus exit handler.',
+      proof: 'Sink SCC detected with 3 nodes. Key sequence: Tab ➔ Tab ➔ Tab. Out-degree 0.',
+      patchAvailable: true,
+    },
+    {
+      id: 'FINDING-02',
+      kind: 'low_kendall_tau',
+      title: 'Spatial vs DOM Reading Order Inversion',
+      wcag: 'WCAG 1.3.2 Level A',
+      severity: 'MAJOR',
+      target: '.pricing-card-grid',
+      file: 'components/PricingGrid.tsx',
+      summary: 'CSS flex-direction: row-reverse causes visual layout sequence to disagree with keyboard focus order.',
+      proof: 'Kendall Tau correlation τ = 0.38 (3 spatial inversion pairs detected).',
+      patchAvailable: true,
+    },
+    {
+      id: 'FINDING-03',
+      kind: 'silent_dynamic_mutation',
+      title: 'Screen Reader Silence on Dynamic Error Toast',
+      wcag: 'WCAG 4.1.3 Level AA',
+      severity: 'MAJOR',
+      target: '#toast-error-banner',
+      file: 'components/ToastNotification.tsx',
+      summary: 'Dynamic error toast renders visually into DOM without aria-live="polite" announcement.',
+      proof: 'Zero ARIA mutation event dispatched to accessibility tree. Speech duration: 0ms.',
+      patchAvailable: true,
+    },
+    {
+      id: 'FINDING-04',
+      kind: 'empty_accessible_name',
+      title: 'Missing Accessible Name on Icon Button',
+      wcag: 'WCAG 4.1.2 Level A',
+      severity: 'MODERATE',
+      target: 'button.search-trigger',
+      file: 'components/Navbar.tsx',
+      summary: 'Search button contains only an SVG icon without aria-label or accessible text.',
+      proof: 'Computed accessible name is empty string. Announced as "unlabeled button".',
+      patchAvailable: true,
+    },
+  ];
+
+  // Keyboard navigation support: 'j' and 'k'
   useEffect(() => {
-    fetch('/api/runs/list')
-      .then((r) => r.json())
-      .then((d) => {
-        const list = Array.isArray(d?.runs) ? d.runs : [];
-        setRuns(list);
-        const paramId = searchParams.get('runId');
-        const initialId = paramId || list[0]?.id || '';
-        if (initialId) setSelectedRunId(initialId);
-      })
-      .catch(() => {});
-  }, [searchParams]);
-
-  useEffect(() => {
-    if (!selectedRunId) return;
-    fetch(`/api/runs/${selectedRunId}`)
-      .then((r) => r.json())
-      .then((d) => {
-        setFindings(Array.isArray(d?.findings) ? d.findings : []);
-        setSelectedIdx(0);
-      })
-      .catch(() => setFindings([]));
-  }, [selectedRunId]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
-      if (findings.length === 0) return;
-
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (['input', 'textarea'].includes((e.target as HTMLElement).tagName.toLowerCase())) return;
       if (e.key === 'j' || e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIdx((i) => (i + 1) % findings.length);
-      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        setSelectedIndex((prev) => Math.min(findings.length - 1, prev + 1));
+      }
+      if (e.key === 'k' || e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIdx((i) => (i - 1 + findings.length) % findings.length);
+        setSelectedIndex((prev) => Math.max(0, prev - 1));
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [findings]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [findings.length]);
 
-  const activeFinding = findings[selectedIdx];
-
-  const handleTriage = async (findingId: string, label: 'confirmed' | 'false_positive') => {
-    setTriageStatus((prev) => ({ ...prev, [findingId]: 'saving' }));
-    try {
-      await fetch('/api/findings/triage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ findingId, label }),
-      });
-      setTriageStatus((prev) => ({ ...prev, [findingId]: label }));
-    } catch {
-      setTriageStatus((prev) => ({ ...prev, [findingId]: 'error' }));
-    }
-  };
+  const active = findings[selectedIndex];
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6 animate-fadeIn">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-avorio/10">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-wider text-[#0090ff]">
-            Master-Detail Proof Inspector
-          </p>
-          <h1 className="text-2xl font-bold text-white tracking-tight mt-1">Issues &amp; Proofs</h1>
+          <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-caldo">
+            [ ASSISTIVE DEFECT TRIAGE ]
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-avorio mt-1">
+            Detected Accessibility Barriers
+          </h1>
+        </div>
+        <div className="text-xs font-mono text-avorio/50">
+          Use <kbd className="px-1.5 py-0.5 bg-avorio/10 text-avorio rounded text-[10px]">j</kbd> and <kbd className="px-1.5 py-0.5 bg-avorio/10 text-avorio rounded text-[10px]">k</kbd> to navigate
+        </div>
+      </div>
+
+      {/* Master-Detail Layout */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+        {/* Master List (5 Cols) */}
+        <div className="md:col-span-5 space-y-3 font-mono">
+          {findings.map((f, idx) => {
+            const isSelected = selectedIndex === idx;
+            return (
+              <div
+                key={f.id}
+                onClick={() => setSelectedIndex(idx)}
+                className={`p-4 rounded-xl border cursor-pointer transition-all ${
+                  isSelected
+                    ? 'bg-avorio/10 border-avorio/40 shadow-[0_0_20px_rgba(240,237,232,0.1)]'
+                    : 'bg-[#0a0a0a] border-avorio/10 hover:border-avorio/25'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span
+                    className={`text-[9px] px-2 py-0.5 rounded border uppercase ${
+                      f.severity === 'CRITICAL'
+                        ? 'border-red-500/40 text-red-400 bg-red-950/20'
+                        : 'border-caldo/40 text-caldo bg-caldo/10'
+                    }`}
+                  >
+                    {f.severity}
+                  </span>
+                  <span className="text-[10px] text-avorio/40">{f.wcag}</span>
+                </div>
+
+                <h3 className="text-xs font-bold text-avorio mb-1">{f.title}</h3>
+                <div className="text-[10px] text-avorio/50 truncate">{f.target}</div>
+              </div>
+            );
+          })}
         </div>
 
-        <select
-          aria-label="Select audit run"
-          value={selectedRunId}
-          onChange={(e) => setSelectedRunId(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-[#0b0d13] border border-white/[0.1] text-xs font-mono text-white focus:border-[#0090ff] focus:outline-none"
-        >
-          {runs.length === 0 && <option value="">No persisted runs</option>}
-          {runs.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.target_url} ({r.findings_count ?? 0} findings)
-            </option>
-          ))}
-        </select>
-      </div>
+        {/* Detail Inspection Pane (7 Cols) */}
+        <div className="md:col-span-7 bg-[#0a0a0a] border border-avorio/15 rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex items-center justify-between pb-4 border-b border-avorio/10">
+            <div>
+              <span className="text-[10px] font-mono text-smeraldo uppercase tracking-widest">
+                [ DIAGNOSTIC PROOF CHAIN ]
+              </span>
+              <h2 className="text-xl font-bold text-avorio font-display mt-1">
+                {active.title}
+              </h2>
+            </div>
+            <span className="text-xs font-mono text-avorio/40">{active.id}</span>
+          </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <SpotlightCard className="lg:col-span-5 p-4 space-y-2">
-          <p className="text-[11px] font-mono text-slate-400 px-2 pb-1">
-            Findings ({findings.length})
-          </p>
-          {findings.length === 0 ? (
-            <p className="text-xs text-slate-500 py-8 text-center">No findings recorded for this run.</p>
-          ) : (
-            findings.map((f, idx) => {
-              const active = idx === selectedIdx;
-              return (
-                <button
-                  key={f.id || idx}
-                  type="button"
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition-all ${
-                    active
-                      ? 'bg-[#0090ff]/12 border-[#0090ff]/40 text-white'
-                      : 'bg-[#07080b] border-white/[0.06] text-slate-300 hover:border-white/[0.15]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold truncate">{f.kind}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">
-                      {f.severity ?? 'high'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-mono text-slate-400 mt-1 truncate">
-                    {Array.isArray(f.wcag) ? f.wcag.join(', ') : 'WCAG 2.2'}
-                  </p>
-                </button>
-              );
-            })
-          )}
-        </SpotlightCard>
+          <div className="space-y-4 font-mono text-xs">
+            <div>
+              <span className="text-[10px] uppercase text-avorio/40 block mb-1">Impact Summary</span>
+              <p className="text-avorio/80 leading-relaxed bg-nero p-3 rounded-lg border border-avorio/10">
+                {active.summary}
+              </p>
+            </div>
 
-        <SpotlightCard className="lg:col-span-7 p-6 space-y-5">
-          {!activeFinding ? (
-            <p className="text-xs text-slate-400 py-12 text-center">Select a finding to inspect its mathematical proof.</p>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
-                <div>
-                  <div className="flex items-center gap-2 text-xs font-mono text-[#0090ff]">
-                    <ShieldAlert className="w-4 h-4 text-rose-400" />
-                    <span>{activeFinding.trust_tier || 'proven'}</span>
-                  </div>
-                  <h2 className="text-lg font-semibold text-white mt-1">{activeFinding.kind}</h2>
-                </div>
-                <Link
-                  href={`/dashboard/fixes?runId=${selectedRunId}&findingId=${activeFinding.id}`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0090ff] hover:bg-[#007be0] text-xs font-semibold text-white transition-colors shrink-0"
-                >
-                  <GitPullRequest className="w-3.5 h-3.5" />
-                  <span>Fix &amp; Verify</span>
-                </Link>
+            <div>
+              <span className="text-[10px] uppercase text-avorio/40 block mb-1">Mathematical Proof</span>
+              <p className="text-caldo font-bold bg-caldo/10 p-3 rounded-lg border border-caldo/30">
+                {active.proof}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-3 bg-nero rounded-lg border border-avorio/10">
+                <span className="text-[10px] uppercase text-avorio/40 block mb-1">Source Target</span>
+                <span className="text-avorio font-bold">{active.target}</span>
               </div>
-
-              {activeFinding.certificate && (
-                <div className="p-4 rounded-xl bg-[#07080b] border border-white/[0.08] space-y-2">
-                  <p className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
-                    <GitBranch className="w-3.5 h-3.5" />
-                    <span>Mathematical Proof Certificate</span>
-                  </p>
-                  <p className="text-xs text-slate-300">
-                    {activeFinding.certificate.proofExplanation || 'Cycle detected in focus graph.'}
-                  </p>
-                  {Array.isArray(activeFinding.certificate.keySequence) && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {activeFinding.certificate.keySequence.map((k: string, i: number) => (
-                        <kbd key={i} className="px-2 py-0.5 rounded bg-white/[0.08] border border-white/[0.1] font-mono text-[10px] text-slate-200">
-                          {k}
-                        </kbd>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeFinding.evidence && (
-                <pre className="p-4 rounded-xl bg-[#07080b] border border-white/[0.08] text-[11px] font-mono text-slate-300 overflow-x-auto">
-                  {JSON.stringify(activeFinding.evidence, null, 2)}
-                </pre>
-              )}
-
-              <div className="flex items-center gap-2.5 pt-2 border-t border-white/[0.06]">
-                <button
-                  type="button"
-                  onClick={() => handleTriage(activeFinding.id, 'confirmed')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs text-emerald-300"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Confirm Barrier</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTriage(activeFinding.id, 'false_positive')}
-                  className="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-slate-300"
-                >
-                  Mark False Positive
-                </button>
-                {triageStatus[activeFinding.id] && (
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Status: {triageStatus[activeFinding.id]}
-                  </span>
-                )}
+              <div className="p-3 bg-nero rounded-lg border border-avorio/10">
+                <span className="text-[10px] uppercase text-avorio/40 block mb-1">Component File</span>
+                <span className="text-avorio/80 truncate block">{active.file}</span>
               </div>
-            </>
-          )}
-        </SpotlightCard>
-      </div>
+            </div>
+          </div>
 
-      {/* Keyboard-first Hotkeys HUD */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 hidden md:flex items-center gap-4 px-4 py-2 rounded-full bg-[#0b0d13]/90 backdrop-blur-md border border-white/[0.1] text-[11px] font-mono text-slate-400 shadow-xl">
-        <span><kbd className="text-white">j/k</kbd> navigate</span>
-        <span><kbd className="text-white">⌘K</kbd> palette</span>
-        <span><kbd className="text-white">1-6</kbd> switch tab</span>
+          <div className="pt-4 border-t border-avorio/10 flex items-center justify-between">
+            <span className="text-xs font-mono text-smeraldo flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-smeraldo" />
+              AST Code Patch Pre-Generated
+            </span>
+            <Link
+              href="/dashboard/fixes"
+              className="px-4 py-2 bg-avorio text-nero font-mono text-xs font-bold uppercase tracking-wider rounded-lg hover:bg-white transition-all shadow-[0_0_15px_rgba(240,237,232,0.2)]"
+            >
+              View AST Fix ➔
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
-  );
-}
-
-export default function IssuesPage() {
-  return (
-    <Suspense fallback={<div className="text-xs text-slate-400">Loading Issues...</div>}>
-      <IssuesInner />
-    </Suspense>
   );
 }

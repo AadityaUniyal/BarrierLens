@@ -29,18 +29,18 @@ import {
 describe('Tier 1 Part B - Codebase Integrity, A11y & Deployment', () => {
 
   // =========================================================================
-  // Feature 11: Enterprise Vault Admin View
+  // Feature 11: Settings & Vault View (app/dashboard/settings/page.tsx)
   // =========================================================================
-  describe('Feature 11: Enterprise Vault Admin View', () => {
-    const vaultViewPath = path.resolve(process.cwd(), 'components/apple/VaultAdminView.tsx');
+  describe('Feature 11: Settings & Vault View', () => {
+    const settingsViewPath = path.resolve(process.cwd(), 'app/dashboard/settings/page.tsx');
 
-    it('F11.1: RBAC role table specification defines role permissions and compliance assignments', () => {
-      assert.ok(fs.existsSync(vaultViewPath), 'VaultAdminView.tsx must exist');
-      const content = fs.readFileSync(vaultViewPath, 'utf8');
+    it('F11.1: Settings & Vault view exposes API Keys, Webhooks, Barrier Genome, and AWS Compliance tabs', () => {
+      assert.ok(fs.existsSync(settingsViewPath), 'app/dashboard/settings/page.tsx must exist');
+      const content = fs.readFileSync(settingsViewPath, 'utf8');
 
-      // Verifies RBAC role management
-      assert.ok(content.includes('team') || content.includes('Users'), 'Vault must support team & RBAC view');
-      assert.ok(content.includes('Lead Auditor') || content.includes('role') || content.includes('Role'), 'RBAC roles must be defined');
+      assert.ok(content.includes('/api/integrations/api-keys'), 'Settings must wire API Keys endpoint');
+      assert.ok(content.includes('/api/integrations/webhooks'), 'Settings must wire Webhooks endpoint');
+      assert.ok(content.includes('Barrier Genome') && content.includes('AWS'), 'Settings must expose Genome & AWS tabs');
     });
 
     it('F11.2: API key generator validates prefix format bl_live_ and scopes', () => {
@@ -115,17 +115,18 @@ describe('Tier 1 Part B - Codebase Integrity, A11y & Deployment', () => {
   });
 
   // =========================================================================
-  // Feature 12: Managed Web Properties View
+  // Feature 12: Sites & Journeys View (app/dashboard/sites/page.tsx)
   // =========================================================================
-  describe('Feature 12: Managed Web Properties View', () => {
-    const webManagerPath = path.resolve(process.cwd(), 'components/apple/WebsitesManagerView.tsx');
+  describe('Feature 12: Sites & Journeys View', () => {
+    const sitesViewPath = path.resolve(process.cwd(), 'app/dashboard/sites/page.tsx');
 
-    it('F12.1: domain list table displays registered domains with environment and verification status', () => {
-      assert.ok(fs.existsSync(webManagerPath), 'WebsitesManagerView.tsx must exist');
-      const content = fs.readFileSync(webManagerPath, 'utf8');
+    it('F12.1: Sites & Journeys view wires registered websites, journeys, and route crawler', () => {
+      assert.ok(fs.existsSync(sitesViewPath), 'app/dashboard/sites/page.tsx must exist');
+      const content = fs.readFileSync(sitesViewPath, 'utf8');
 
-      assert.ok(content.includes('WebsiteItem'), 'Component must define WebsiteItem interface');
-      assert.ok(content.includes('verificationToken') || content.includes('verificationMethod'), 'Must support domain verification properties');
+      assert.ok(content.includes('/api/websites'), 'Sites view must wire /api/websites');
+      assert.ok(content.includes('/api/journeys'), 'Sites view must wire /api/journeys');
+      assert.ok(content.includes('/api/crawler/discover'), 'Sites view must wire route crawler');
     });
 
     it('F12.2: add domain input validates URL origin and supports production/staging/preview environments', () => {

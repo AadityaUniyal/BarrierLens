@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="http://43.205.254.136">
-    <img src="https://img.shields.io/badge/Production%20Deployment-http%3A%2F%2F43.205.254.136-0090FF?style=for-the-badge&logo=google-chrome&logoColor=white" alt="Live Production Deployment" />
+  <a href="https://github.com/AadityaUniyal/BarrierLens/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/AadityaUniyal/BarrierLens/ci.yml?branch=main&style=for-the-badge&label=CI%20Verification" alt="BarrierLens CI" />
   </a>
 </p>
 

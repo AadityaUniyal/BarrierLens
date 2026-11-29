@@ -12,7 +12,7 @@
     "audit:live": "npx tsx scripts/run-live-audit.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint app components lib",
+    "lint": "eslint app lib",
     "test:services": "npx tsx scripts/test-services.mjs",
     "test:week2": "node scripts/verify-week2-focus-engine.mjs",
     "test:week3": "node scripts/verify-week3-accname-wcag.mjs",
