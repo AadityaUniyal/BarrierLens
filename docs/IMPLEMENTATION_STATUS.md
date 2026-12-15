@@ -84,3 +84,12 @@ The original audit remains the source of the intended final scope. This status f
 - All 70 hard-coded colours in the legacy screen CSS now resolve to tokens, so existing screens follow both themes. The legacy CSS sits in a cascade layer below Tailwind.
 - Gates added to CI: token contrast (69 pairings per theme, WCAG 2.2 AA) and an axe run with zero allowed violations on `/`, `/login` and `/design` in both themes, plus dialog/tabs keyboard checks and 360px reflow. All passed locally against the production build, along with the existing public-UI journey check, TypeScript, lint and 18/18 security tests.
 - Not verified: authenticated workspace screens in light theme (they need a signed-in account and database). They use the same tokens, but Phase 3 rebuilds them and must add them to the axe gate.
+
+## Rebuild Phase 3 — screens (15 December 2026)
+
+- The workspace was rebuilt around the audit lifecycle on `components/ui`: a sidebar shell (mobile drawer as a native modal), Overview, New audit, live Job progress (polling, cancel dialog, redirect to the run when finished), Runs, Run detail (focus-path timeline, findings with Review / Detector data / Certificate tabs, `j`/`k` navigation, selection kept in the URL), Findings, Targets, Reports and Settings. The single "Studio" page was split into these routes; old links redirect.
+- Destructive actions (cancel audit, remove target, revoke key, remove webhook) use the shared Dialog instead of inline confirms or `window.confirm`. One-time secrets use a shared reveal panel.
+- Landing and sign-in pages were rebuilt; the interactive example labels itself as illustrative and the landing page states its limits rather than quoting scores.
+- `legacy.css` (1,461 lines) was deleted. All screens now style only through tokens and utilities.
+- Verified locally against the production build: TypeScript, lint, token contrast, the axe gate (0 violations on `/`, `/login`, `/design`, light and dark), dialog/tabs keyboard checks, 360px reflow, the public-UI foundation check, and 18/18 security tests.
+- Not verified yet: the authenticated workspace screens in a browser. `scripts/verify-visual-journey.ts` was updated for the new routes and now runs axe on eight workspace pages in both themes, but it creates disposable accounts in the configured database and audits https://example.com, so it was not run without the owner's go-ahead.

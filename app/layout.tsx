@@ -34,7 +34,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
       </head>
       <body>
-        <a className="skip-link" href="#main">
+        <a
+          className="skip-link fixed left-4 top-[-5rem] z-[999] rounded-md bg-accent px-4 py-3 font-semibold text-accent-fg focus:top-3"
+          href="#main"
+        >
           Skip to content
         </a>
         {children}

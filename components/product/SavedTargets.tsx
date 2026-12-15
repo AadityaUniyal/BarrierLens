@@ -1,393 +1,272 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useHydrated } from "./useHydrated";
 
-type Target = {
-  id: string;
-  name: string;
-  origin: string;
-  environment: string;
-  verified_at: string | null;
-};
+import { useCallback, useEffect, useState } from "react";
+import { Globe, Pencil, ScanSearch, Trash2 } from "lucide-react";
+import { useHydrated } from "./useHydrated";
+import { Alert, Badge, Button, ButtonLink, Card, CardHeader, EmptyState, Field, Input, Select } from "@/components/ui";
+import { Dialog } from "@/components/ui/dialog";
+import { PageHeader, SectionHeading } from "@/components/workspace/page-header";
+import { ListSkeleton } from "@/components/workspace/rows";
+
+type Target = { id: string; name: string; origin: string; environment: string; verified_at: string | null };
+
+const environments = [
+  { value: "development", label: "Development" },
+  { value: "staging", label: "Staging" },
+  { value: "production", label: "Production" },
+];
+
+async function request(url: string, init?: RequestInit) {
+  const response = await fetch(url, { cache: "no-store", ...init });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || "The request failed");
+  return body;
+}
+
+function EditTarget({ target, onDone }: { target: Target; onDone: (changed: boolean) => void }) {
+  const hydrated = useHydrated();
+  const [name, setName] = useState(target.name);
+  const [environment, setEnvironment] = useState(target.environment);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      method="post"
+      className="mt-4 grid gap-4 rounded-md border border-border bg-surface-raised p-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError("");
+        try {
+          await request(`/api/websites/${encodeURIComponent(target.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, environment }),
+          });
+          onDone(true);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Target could not be updated");
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Target name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} disabled={busy} />
+        </Field>
+        <Field label="Environment">
+          <Select value={environment} onChange={(e) => setEnvironment(e.target.value)} disabled={busy}>
+            {environments.map((env) => (
+              <option key={env.value} value={env.value}>
+                {env.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!hydrated}>
+          Save changes
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => onDone(false)} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 export function SavedTargets() {
   const hydrated = useHydrated();
   const [targets, setTargets] = useState<Target[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editEnvironment, setEditEnvironment] = useState("staging");
-  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
-  const cancelConfirmRef = useRef<HTMLButtonElement>(null);
-  const removeButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [toRemove, setToRemove] = useState<Target | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/websites", { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok)
-        throw new Error(body.error || "Unable to load saved targets");
-      setTargets(body.targets);
+      const body = await request("/api/websites");
+      setTargets(Array.isArray(body.targets) ? body.targets : []);
       setError("");
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to load saved targets",
-      );
+      setError(cause instanceof Error ? cause.message : "Unable to load saved targets");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/websites", { cache: "no-store" })
-      .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok)
-          throw new Error(body.error || "Unable to load saved targets");
-        if (active) setTargets(body.targets);
-      })
-      .catch((cause) => {
-        if (active)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Unable to load saved targets",
-          );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    if (confirmRemoveId) {
-      cancelConfirmRef.current?.focus();
-    }
-  }, [confirmRemoveId]);
-
-  async function removeTarget(targetId: string) {
-    setBusy(true);
-    setError("");
+  async function remove() {
+    if (!toRemove) return;
+    setRemoving(true);
     try {
-      const response = await fetch(`/api/websites/${encodeURIComponent(targetId)}`, {
-        method: "DELETE",
-      });
-      const body = await response.json();
-      if (!response.ok)
-        throw new Error(body.error || "Target could not be removed");
-      setConfirmRemoveId(null);
+      await request(`/api/websites/${encodeURIComponent(toRemove.id)}`, { method: "DELETE" });
+      setToRemove(null);
       await load();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Target could not be removed",
-      );
+      setError(cause instanceof Error ? cause.message : "Target could not be removed");
+      setToRemove(null);
     } finally {
-      setBusy(false);
+      setRemoving(false);
     }
   }
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Your testing scope</div>
-          <h1>Saved targets</h1>
-          <p>
-            Keep the origins you audit often, with their intended environment.
-            Saving an origin does not verify domain ownership.
-          </p>
-        </div>
+      <PageHeader
+        title="Targets"
+        description="Origins you audit often, with the environment each one represents. Saving an origin does not verify that you own it."
+      />
+
+      <div className="grid gap-8 lg:grid-cols-[22rem_1fr]">
+        <Card className="h-fit">
+          <CardHeader title="Add a target" />
+          <form
+            method="post"
+            className="grid gap-4 p-5"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const values = new FormData(form);
+              setSaving(true);
+              setError("");
+              try {
+                await request("/api/websites", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ name: values.get("name"), origin: values.get("origin"), environment: values.get("environment") }),
+                });
+                form.reset();
+                await load();
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Target could not be saved");
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Field label="Name">
+              <Input name="name" required maxLength={80} placeholder="Checkout staging" disabled={saving} />
+            </Field>
+            <Field label="Website origin" hint="Scheme and host, for example https://staging.example.com">
+              <Input name="origin" type="url" required placeholder="https://staging.example.com" disabled={saving} />
+            </Field>
+            <Field label="Environment">
+              <Select name="environment" defaultValue="staging" disabled={saving}>
+                {environments.map((env) => (
+                  <option key={env.value} value={env.value}>
+                    {env.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Button type="submit" variant="primary" loading={saving} disabled={!hydrated}>
+              Save target
+            </Button>
+          </form>
+        </Card>
+
+        <section aria-labelledby="saved-heading" className="min-w-0">
+          <SectionHeading id="saved-heading" title={loading ? "Saved targets" : `Saved targets (${targets.length})`} />
+          {error && (
+            <Alert tone="danger" className="mb-4" title="Something went wrong">
+              <p className="m-0">{error}</p>
+              <Button size="sm" className="mt-3" onClick={() => void load()}>
+                Retry
+              </Button>
+            </Alert>
+          )}
+          {loading ? (
+            <ListSkeleton rows={3} />
+          ) : targets.length ? (
+            <ul aria-label="Saved targets" className="m-0 grid list-none gap-3 p-0">
+              {targets.map((target) => (
+                <li key={target.id}>
+                  <Card className="p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <h3 className="m-0 text-base font-semibold">{target.name}</h3>
+                        <p className="m-0 mt-1 break-all font-mono text-sm text-fg-muted">{target.origin}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <Badge>{target.environment}</Badge>
+                          <Badge tone={target.verified_at ? "success" : "neutral"}>
+                            {target.verified_at ? "Domain verified" : "Ownership unverified"}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <ButtonLink
+                          href={`/dashboard/audits/new?url=${encodeURIComponent(target.origin)}&site=${encodeURIComponent(target.id)}`}
+                          variant="primary"
+                          size="sm"
+                        >
+                          <ScanSearch aria-hidden="true" />
+                          Audit
+                          <span className="sr-only"> {target.name}</span>
+                        </ButtonLink>
+                        <Button
+                          size="sm"
+                          aria-expanded={editing === target.id}
+                          disabled={!hydrated}
+                          onClick={() => setEditing(editing === target.id ? null : target.id)}
+                        >
+                          <Pencil aria-hidden="true" />
+                          Edit
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setToRemove(target)}>
+                          <Trash2 aria-hidden="true" />
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                    {editing === target.id && (
+                      <EditTarget
+                        target={target}
+                        onDone={(changed) => {
+                          setEditing(null);
+                          if (changed) void load();
+                        }}
+                      />
+                    )}
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !error && (
+              <EmptyState
+                icon={<Globe />}
+                title="No saved targets"
+                description="Add a staging or production origin. You can still audit any authorized URL directly."
+              />
+            )
+          )}
+        </section>
       </div>
 
-      <form
-        className="panel"
-        method="post"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const values = new FormData(form);
-          setBusy(true);
-          setError("");
-          try {
-            const response = await fetch("/api/websites", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: values.get("name"),
-                origin: values.get("origin"),
-                environment: values.get("environment"),
-              }),
-            });
-            const body = await response.json();
-            if (!response.ok)
-              throw new Error(body.error || "Target could not be saved");
-            form.reset();
-            await load();
-          } catch (cause) {
-            setError(
-              cause instanceof Error
-                ? cause.message
-                : "Target could not be saved",
-            );
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <h2>Save a target</h2>
-        <div className="field">
-          <label htmlFor="target-name">Name</label>
-          <input
-            id="target-name"
-            name="name"
-            required
-            maxLength={80}
-            placeholder="Checkout staging"
-            disabled={busy}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="target-origin">Website origin</label>
-          <input
-            id="target-origin"
-            name="origin"
-            type="url"
-            required
-            placeholder="https://staging.example.com"
-            disabled={busy}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="target-environment">Environment</label>
-          <select
-            id="target-environment"
-            name="environment"
-            defaultValue="staging"
-            disabled={busy}
-          >
-            <option value="development">Development</option>
-            <option value="staging">Staging</option>
-            <option value="production">Production</option>
-          </select>
-        </div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={!hydrated || busy}
-          aria-busy={busy}
-        >
-          {busy ? "Saving…" : "Save target"}
-        </button>
-      </form>
-
-      {error && (
-        <div className="error" role="alert">
-          <span>{error}</span>{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => void load()}
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {loading ? (
-        <p role="status">Loading saved targets…</p>
-      ) : targets.length ? (
-        <div className="run-list" aria-label="Saved targets">
-          {targets.map((target) => (
-            <div className="run-row" key={target.id}>
-              <div>
-                <h3>{target.name}</h3>
-                <p>
-                  {target.origin} · {target.environment} ·{" "}
-                  {target.verified_at
-                    ? "Domain verified"
-                    : "Ownership unverified"}
-                </p>
-                {editing === target.id && (
-                  <form
-                    method="post"
-                    style={{ marginTop: 16 }}
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      setBusy(true);
-                      setError("");
-                      try {
-                        const response = await fetch(
-                          `/api/websites/${encodeURIComponent(target.id)}`,
-                          {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              name: editName,
-                              environment: editEnvironment,
-                            }),
-                          },
-                        );
-                        const body = await response.json();
-                        if (!response.ok)
-                          throw new Error(
-                            body.error || "Target could not be updated",
-                          );
-                        setEditing(null);
-                        await load();
-                      } catch (cause) {
-                        setError(
-                          cause instanceof Error
-                            ? cause.message
-                            : "Target could not be updated",
-                        );
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    <div className="field">
-                      <label htmlFor={`edit-name-${target.id}`}>
-                        Target name
-                      </label>
-                      <input
-                        id={`edit-name-${target.id}`}
-                        value={editName}
-                        onChange={(event) => setEditName(event.target.value)}
-                        required
-                        maxLength={80}
-                        disabled={busy}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor={`edit-environment-${target.id}`}>
-                        Environment
-                      </label>
-                      <select
-                        id={`edit-environment-${target.id}`}
-                        value={editEnvironment}
-                        onChange={(event) =>
-                          setEditEnvironment(event.target.value)
-                        }
-                        disabled={busy}
-                      >
-                        <option value="development">Development</option>
-                        <option value="staging">Staging</option>
-                        <option value="production">Production</option>
-                      </select>
-                    </div>
-                    <div className="actions">
-                      <button
-                        type="submit"
-                        className="button primary"
-                        disabled={!hydrated || busy}
-                        aria-busy={busy}
-                      >
-                        Save changes
-                      </button>
-                      <button
-                        type="button"
-                        className="button"
-                        onClick={() => setEditing(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {confirmRemoveId === target.id && (
-                  <div
-                    className="confirm-inline"
-                    role="region"
-                    aria-label={`Confirm removing ${target.name}`}
-                  >
-                    <p>
-                      Remove <strong>{target.name}</strong> from saved targets?
-                    </p>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="button danger small"
-                        disabled={busy}
-                        aria-busy={busy}
-                        onClick={() => void removeTarget(target.id)}
-                      >
-                        {busy ? "Removing…" : "Confirm remove"}
-                      </button>
-                      <button
-                        ref={cancelConfirmRef}
-                        type="button"
-                        className="button small"
-                        disabled={busy}
-                        onClick={() => {
-                          setConfirmRemoveId(null);
-                          removeButtonRefs.current[target.id]?.focus();
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="actions">
-                <Link
-                  className="button"
-                  href={`/dashboard/studio?url=${encodeURIComponent(target.origin)}&site=${encodeURIComponent(target.id)}`}
-                >
-                  Audit ↗
-                </Link>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={!hydrated || busy}
-                  onClick={() => {
-                    setConfirmRemoveId(null);
-                    setEditing(target.id);
-                    setEditName(target.name);
-                    setEditEnvironment(target.environment);
-                  }}
-                >
-                  Edit
-                </button>
-                <button
-                  ref={(el) => {
-                    removeButtonRefs.current[target.id] = el;
-                  }}
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  aria-expanded={confirmRemoveId === target.id}
-                  onClick={() => {
-                    setEditing(null);
-                    setConfirmRemoveId(target.id);
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        !error && (
-          <div className="empty">
-            <h2>No saved targets yet.</h2>
-            <p>
-              Add a staging or production origin above. You can still audit an
-              authorized URL directly.
-            </p>
-          </div>
-        )
-      )}
+      <Dialog
+        open={toRemove !== null}
+        onClose={() => setToRemove(null)}
+        title={`Remove ${toRemove?.name ?? "target"}?`}
+        description="Existing runs keep their evidence. A target linked to saved journeys cannot be removed."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setToRemove(null)}>
+              Keep target
+            </Button>
+            <Button variant="danger" loading={removing} onClick={() => void remove()}>
+              Remove target
+            </Button>
+          </>
+        }
+      />
     </>
   );
 }

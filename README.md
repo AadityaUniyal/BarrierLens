@@ -18,7 +18,18 @@ Start the dedicated queue worker in a separate terminal:
 npm run worker
 ```
 
-The workspace requires a real account. Create one at `/login`. The landing-page example is explicitly illustrative and works without an account. The studio enqueues a keyboard audit; its job URL can be reopened while the worker runs. Saved runs, findings, and draft reports belong to the authenticated user.
+The workspace requires a real account. Create one at `/login`. The landing-page example is explicitly illustrative and works without an account. The workspace is organised around the audit lifecycle, and every record belongs to the authenticated user:
+
+| Route | Purpose |
+| --- | --- |
+| `/dashboard` | Overview: audits in progress, recent runs, findings that need review |
+| `/dashboard/audits/new` | Start an audit: target URL, the task a user must complete, authorization confirmation |
+| `/dashboard/jobs/[id]` | Live progress of a queued audit; can be reopened or cancelled while the worker runs |
+| `/dashboard/runs`, `/dashboard/runs/[id]` | Run history and the run detail: journey timeline, findings, evidence, review |
+| `/dashboard/findings` | All findings, filterable by severity and review status |
+| `/dashboard/targets`, `/dashboard/reports`, `/dashboard/settings` | Saved targets, HTML/VPAT exports, API keys and webhooks |
+
+Old `/dashboard/studio`, `/issues`, `/compliance` and `/fixes` links redirect to their replacements.
 
 The optional Python service requires `WORKER_SECRET`. It must stay on a private network. Docker Compose requires the same worker secret and exposes only the web service to the host.
 
@@ -59,6 +70,7 @@ For a trusted local fixture, set `ALLOW_PRIVATE_TARGETS=true` outside production
 | `lib/barrierlens/engines/` | Detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
 | `lib/barrierlens/worker/` | Postgres job queue: enqueue, lease/heartbeat worker, progress events |
 | `lib/barrierlens/security/` | Target URL policy, auth guard, API key rate limits |
+| `components/workspace/` | Workspace page header, list rows and formatting helpers |
 | `components/ui/` | Accessible UI primitives on semantic tokens; live reference at `/design`, decisions in `docs/DESIGN_SYSTEM.md` |
 | `fixtures/` | HTML fixtures with known barriers used by the engine suites |
 | `supabase/migrations/` | Ordered schema migrations |

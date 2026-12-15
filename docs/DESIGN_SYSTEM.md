@@ -30,6 +30,6 @@ One idea runs through the interface: a **keyboard focus path** moving through co
 - `npm run test:tokens`: contrast of every token pairing in both themes.
 - `npm run test:a11y` against a running build: axe with the WCAG 2.0–2.2 A/AA rule sets, **zero violations allowed** on `/`, `/login` and `/design` in both themes; keyboard checks of the dialog and tabs; reflow at 360px. Both run in `.github/workflows/accessibility.yml`.
 
-## Legacy screens
+## No legacy stylesheet
 
-`app/styles/legacy.css` holds the styles of the screens that predate the rebuild. All of its colours now resolve to tokens, so those screens follow the theme. It sits in a lower cascade layer than Tailwind, so primitives always win. Phase 3 replaces the screens with `components/ui` and deletes the matching rules.
+Every screen is built from `components/ui` and Tailwind utilities on the semantic tokens. The pre-rebuild `legacy.css` was deleted in Phase 3; `app/globals.css` holds only the token mapping and a small base layer (focus ring, reduced motion, typography defaults). Class names such as `journey-steps` and `progress-feed` remain only as test hooks and carry no styles.

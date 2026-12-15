@@ -3,6 +3,7 @@ import {sql} from '../lib/supabase/db';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {processNextJob} from '../lib/barrierlens/worker/job-runner';
+import AxeBuilder from '@axe-core/playwright';
 async function showSignup(page:Page) {
  for(let attempt=0;attempt<5;attempt++) {
   if(await page.getByLabel('Name').isVisible().catch(()=>false)) return;
@@ -80,21 +81,18 @@ async function showSignup(page:Page) {
   await page.getByRole('heading',{name:'Visual development target'}).waitFor();
   const [updatedTarget]=await sql`SELECT name,environment FROM websites WHERE id=${target.id} AND user_id=${userId}`;
   assert.equal(updatedTarget.environment,'development');
-  await page.getByRole('link',{name:'Audit ↗'}).click();
-  await page.waitForURL('**/dashboard/studio?url=*',{waitUntil:'domcontentloaded',timeout:60000});
+  await page.getByRole('link',{name:'Audit Visual development target'}).click();
+  await page.waitForURL('**/dashboard/audits/new?url=*',{waitUntil:'domcontentloaded',timeout:60000});
   assert.equal(await page.getByLabel('Website URL').inputValue(),'https://example.com');
-  console.log('PASS saved target appears in studio');
+  console.log('PASS saved target prefills new audit');
   await page.getByLabel('What should a user be able to do?').fill('Reach the example domain heading using keyboard');
   await page.getByRole('checkbox').check();
   await page.getByRole('button',{name:/Run keyboard audit/}).click();
-  await page.waitForURL('**/dashboard/studio?job=*',{waitUntil:'domcontentloaded',timeout:60000});
-  const jobId=new URL(page.url()).searchParams.get('job'); assert.ok(jobId);
+  await page.waitForURL('**/dashboard/jobs/*',{waitUntil:'domcontentloaded',timeout:60000});
+  const jobId=new URL(page.url()).pathname.split('/').pop(); assert.ok(jobId);
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.waitForFunction(() => {
-    const value=(document.querySelector('#target') as HTMLInputElement | null)?.value;
-    return !!value && new URL(value).origin === 'https://example.com';
-  }, null, {timeout:30000});
-  assert.equal(await page.getByLabel('What should a user be able to do?').inputValue(),'Reach the example domain heading using keyboard');
+  await page.getByRole('heading',{level:1,name:'Reach the example domain heading using keyboard'}).waitFor({timeout:30000});
+  await page.getByText('example.com',{exact:true}).first().waitFor();
   console.log('PASS queue request',jobId);
   const outcome=await processNextJob(jobId); assert.equal(outcome.status,'completed');
   const [finishedJob]=await sql`SELECT status,payload FROM jobs WHERE id=${jobId}`;
@@ -132,10 +130,23 @@ async function showSignup(page:Page) {
   assert.equal(outbox.length,1);
   console.log('PASS completion event committed with run');
   console.log('PASS worker and database',JSON.stringify({steps:saved.payload.steps.length,findings:saved.payload.findings.length}));
-  await page.waitForURL('**/dashboard/studio?run=*',{waitUntil:'domcontentloaded',timeout:60000});
+  await page.waitForURL('**/dashboard/runs/*',{waitUntil:'domcontentloaded',timeout:60000});
   await page.getByRole('heading',{name:'Journey timeline'}).waitFor();
   assert.equal(await page.locator('.journey-steps li').count(),saved.payload.steps.length);
   console.log('PASS frontend reflects saved run');
+  const runPath=new URL(page.url()).pathname;
+  for(const theme of ['light','dark']) {
+    await page.evaluate(value=>localStorage.setItem('barrierlens-theme',value),theme);
+    for(const path of ['/dashboard','/dashboard/runs','/dashboard/findings','/dashboard/targets','/dashboard/reports','/dashboard/settings','/dashboard/audits/new',runPath]) {
+      await page.goto(`http://localhost:3000${path}`,{waitUntil:'networkidle',timeout:60000});
+      const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
+      assert.deepEqual(violations.map(v=>`${v.id}: ${v.nodes.length}`),[],`axe ${theme} ${path}`);
+    }
+  }
+  await page.evaluate(()=>localStorage.removeItem('barrierlens-theme'));
+  await page.goto(`http://localhost:3000${runPath}`,{waitUntil:'domcontentloaded',timeout:60000});
+  await page.getByRole('heading',{name:'Journey timeline'}).waitFor();
+  console.log('PASS workspace axe (light and dark)');
   await page.screenshot({path:'test-results/implementation/studio-result-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -173,8 +184,8 @@ async function showSignup(page:Page) {
   assert.equal(review.status(),404);
   console.log('PASS two-user route isolation');
   await page.goto('http://localhost:3000/dashboard/settings',{waitUntil:'domcontentloaded',timeout:60000});
-  page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Remove'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Remove webhook'}).click();
   await page.getByText('No webhooks configured.').waitFor();
   assert.equal((await sql`SELECT count(*)::int AS total FROM webhooks WHERE id=${hook.id}`)[0].total,0);
   console.log('PASS webhook removal');
