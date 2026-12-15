@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Silent: results replaced</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}</style></head><body>
+<main><h1>Search</h1>
+<label for="q">Search products</label> <input id="q">
+<button id="go" type="button">Search</button>
+<ul id="results" data-bench="silent"><li>Type a query</li></ul></main>
+<script>document.getElementById('go').addEventListener('click',()=>{document.getElementById('results').innerHTML='<li>3 results: lamp, desk, chair</li>';});</script>
+</body></html>

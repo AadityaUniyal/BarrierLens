@@ -46,6 +46,11 @@ export class LLMRouter {
     reflexionContext?: string,
     currentFocusSelector?: string
   ): Promise<LLMDecision> {
+    // Reproducible mode (benchmarks, CI): no model calls, only the deterministic rules below.
+    if (process.env.BARRIERLENS_AGENT_POLICY === 'rules') {
+      return this.ruleDecision(history, currentFocusSelector);
+    }
+
     // 1. Try Local GPU SLM First (100% Offline, Private, Runs on RTX 4050)
     try {
       const slmResult = await this.queryLocalSLM(goal, persona, currentFocusSelector || '', compactAXTree, history, reflexionContext);
@@ -199,7 +204,11 @@ Output format:
       }
     }
 
-    // Context-Aware Deterministic Rule Fallback (Tier 0)
+    return this.ruleDecision(history, currentFocusSelector);
+  }
+
+  /** Tier 0: context-aware deterministic rules, also the reproducible policy. */
+  private ruleDecision(history: string[], currentFocusSelector?: string): LLMDecision {
     const recentHistory = (history || []).slice(-3);
     const consecutiveTabs = recentHistory.filter(h => h === 'Tab').length;
 

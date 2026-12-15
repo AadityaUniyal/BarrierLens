@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Control: expanded state on the focused button</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}</style></head><body>
+<main><h1>Filters</h1>
+<button id="toggle" type="button" aria-expanded="false" aria-controls="panel">Show filters</button>
+<div id="panel" hidden><label><input type="checkbox"> In stock</label></div>
+<button id="apply" type="button">Apply</button></main>
+<script>const t=document.getElementById('toggle'),p=document.getElementById('panel');t.addEventListener('click',()=>{const open=t.getAttribute('aria-expanded')!=='true';t.setAttribute('aria-expanded',String(open));p.hidden=!open;});</script>
+</body></html>

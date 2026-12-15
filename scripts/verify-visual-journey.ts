@@ -94,6 +94,9 @@ async function showSignup(page:Page) {
   await page.reload({waitUntil:'domcontentloaded'});
   await page.getByRole('heading',{level:1,name:'Reach the example domain heading using keyboard'}).waitFor({timeout:30000});
   await page.getByText('example.com',{exact:true}).first().waitFor();
+  // Live progress arrives over Server-Sent Events, not polling.
+  await page.locator('[data-transport="stream"]').waitFor({timeout:20000});
+  console.log('PASS job page streams progress over SSE');
   console.log('PASS queue request',jobId);
   const outcome=await processNextJob(jobId); assert.equal(outcome.status,'completed');
   const [finishedJob]=await sql`SELECT status,payload FROM jobs WHERE id=${jobId}`;
@@ -135,10 +138,24 @@ async function showSignup(page:Page) {
   await page.getByRole('heading',{name:'Journey timeline'}).waitFor();
   assert.equal(await page.locator('.journey-steps li').count(),saved.payload.steps.length);
   console.log('PASS frontend reflects saved run');
+  await page.getByRole('heading',{name:'Replay'}).waitFor();
+  if(saved.payload.steps.length>1){
+    await page.getByRole('button',{name:'Next step'}).click();
+    assert.equal(await page.locator('.journey-steps li[aria-current="step"]').count(),1);
+    assert.equal(await page.locator('.journey-steps > li').nth(1).getAttribute('aria-current'),'step');
+  }
+  console.log('PASS replay steps through the timeline');
+  await page.getByRole('link',{name:'Compare'}).click();
+  await page.waitForURL('**/dashboard/runs/*/compare',{waitUntil:'domcontentloaded',timeout:60000});
+  await page.getByRole('heading',{name:'Compare runs'}).waitFor();
+  await page.getByText('Nothing to compare yet').waitFor();
+  console.log('PASS compare page handles a single run');
+  await page.goBack({waitUntil:'domcontentloaded'});
+  await page.getByRole('heading',{name:'Journey timeline'}).waitFor();
   const runPath=new URL(page.url()).pathname;
   for(const theme of ['light','dark']) {
     await page.evaluate(value=>localStorage.setItem('barrierlens-theme',value),theme);
-    for(const path of ['/dashboard','/dashboard/runs','/dashboard/findings','/dashboard/targets','/dashboard/reports','/dashboard/settings','/dashboard/audits/new',runPath]) {
+    for(const path of ['/dashboard','/dashboard/runs','/dashboard/findings','/dashboard/targets','/dashboard/reports','/dashboard/settings','/dashboard/audits/new',runPath,`${runPath}/compare`]) {
       await page.goto(`http://localhost:3000${path}`,{waitUntil:'networkidle',timeout:60000});
       const {violations}=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
       assert.deepEqual(violations.map(v=>`${v.id}: ${v.nodes.length}`),[],`axe ${theme} ${path}`);

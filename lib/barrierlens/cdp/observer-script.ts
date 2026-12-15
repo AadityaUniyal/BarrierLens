@@ -639,6 +639,39 @@ export const INJECTED_OBSERVER_SCRIPT = `
                     }
                   }
                 }
+              } else if (node.nodeType === 3 && m.target && m.target.nodeType === 1) {
+                // TEXT_NODE added: el.textContent = '…' or innerText on an element that was empty or
+                // replaced. This is the most common way scripts show errors and status text.
+                var host = m.target;
+                var addedText = (node.textContent || '').trim();
+                if (addedText.length > 0) {
+                  var liveHost = isLiveElement(host) ? host : getLiveContainer(host);
+                  recordEvent('mutation', host, {
+                    mutationType: 'childList',
+                    subType: 'text_change',
+                    newValue: addedText.slice(0, 100),
+                    text: addedText.slice(0, 100),
+                    textSnippet: addedText.slice(0, 100),
+                    parentTag: host.tagName,
+                    parentSelector: getCssSelector(host),
+                    selector: getCssSelector(host),
+                    tag: host.tagName,
+                    rect: getBoundingRect(host),
+                    isLive: !!liveHost,
+                    isLiveRegion: !!liveHost,
+                    backendNodeId: extractBackendNodeId(host)
+                  });
+                  if (liveHost) {
+                    var liveAtomic = liveHost.getAttribute && liveHost.getAttribute('aria-atomic') === 'true';
+                    recordAnnouncement(
+                      liveHost,
+                      liveAtomic ? (liveHost.innerText || liveHost.textContent || '').trim() : addedText,
+                      getLivePoliteness(liveHost),
+                      getLiveRole(liveHost),
+                      'added_text_to_live'
+                    );
+                  }
+                }
               }
             }
           }

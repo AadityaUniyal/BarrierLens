@@ -37,6 +37,7 @@ export default function JobPage() {
   const [counts, setCounts] = useState({ steps: 0, findings: 0 });
   const [error, setError] = useState("");
   const [connection, setConnection] = useState("");
+  const [transport, setTransport] = useState<"stream" | "polling">("polling");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const startedAt = useRef(Date.now());
@@ -52,8 +53,22 @@ export default function JobPage() {
 
   useEffect(() => {
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let source: EventSource | null = null;
+    let streaming = false;
+    // Stream events keyed by sequence number: replays and reconnects can never duplicate an item.
+    const streamed = new Map<string, ProgressItem>();
+
+    const showStreamed = () => {
+      const items = [...streamed.values()];
+      const attempt = Math.max(0, ...items.map((item) => item.attempt ?? 0));
+      const current = items.filter((item) => (item.attempt ?? 0) === attempt);
+      setProgress(current);
+      setCounts({ steps: current.filter((i) => i.type === "step").length, findings: current.filter((i) => i.type === "finding").length });
+    };
+
+    const poll = async (schedule: boolean) => {
+      clearTimeout(timer);
       try {
         const response = await fetch(`/api/audit/status/${encodeURIComponent(id)}`, { cache: "no-store" });
         const data = await response.json();
@@ -67,12 +82,14 @@ export default function JobPage() {
         if (typeof data.targetUrl === "string") setTargetUrl(data.targetUrl);
         if (typeof data.goal === "string") setGoal(data.goal);
         if (typeof data.websiteId === "string") setSiteId(data.websiteId);
-        const items: ProgressItem[] = Array.isArray(data.progress) ? data.progress : [];
-        setProgress(items);
-        setCounts({
-          steps: Number.isInteger(data.progressCounts?.steps) ? data.progressCounts.steps : items.filter((i) => i.type === "step").length,
-          findings: Number.isInteger(data.progressCounts?.findings) ? data.progressCounts.findings : items.filter((i) => i.type === "finding").length,
-        });
+        if (!streaming) {
+          const items: ProgressItem[] = Array.isArray(data.progress) ? data.progress : [];
+          setProgress(items);
+          setCounts({
+            steps: Number.isInteger(data.progressCounts?.steps) ? data.progressCounts.steps : items.filter((i) => i.type === "step").length,
+            findings: Number.isInteger(data.progressCounts?.findings) ? data.progressCounts.findings : items.filter((i) => i.type === "finding").length,
+          });
+        }
         const next: JobStatus = ["pending", "running", "completed", "failed", "cancelled"].includes(data.status) ? data.status : "unknown";
         setStatus(next);
         if (next === "completed" && data.runId) {
@@ -88,7 +105,8 @@ export default function JobPage() {
           return;
         }
         if (next === "cancelled" || next === "unknown") return;
-        timer = setTimeout(poll, 2500);
+        if (!source && typeof EventSource !== "undefined") openStream();
+        else if (schedule && !streaming) timer = setTimeout(() => void poll(true), 2500);
       } catch (e) {
         if (!live) return;
         const permanent = e instanceof Error && "permanent" in e && e.permanent;
@@ -97,14 +115,67 @@ export default function JobPage() {
           setError(e instanceof Error ? e.message : "Status unavailable");
         } else {
           setConnection("Connection interrupted. Retrying…");
-          timer = setTimeout(poll, 5000);
+          timer = setTimeout(() => void poll(true), 5000);
         }
       }
     };
-    void poll();
+
+    // Live updates over Server-Sent Events; polling remains the fallback.
+    const openStream = () => {
+      source = new EventSource(`/api/audit/stream/${encodeURIComponent(id)}`);
+      const stop = () => {
+        source?.close();
+        streaming = false;
+      };
+      source.addEventListener("open", () => {
+        streaming = true;
+        clearTimeout(timer);
+        setConnection("");
+        setTransport("stream");
+      });
+      const onItem = (event: MessageEvent) => {
+        const payload = JSON.parse(event.data) as { seq: string; data: ProgressItem };
+        streamed.set(payload.seq, payload.data);
+        setStatus("running");
+        showStreamed();
+      };
+      source.addEventListener("step", onItem);
+      source.addEventListener("finding", onItem);
+      source.addEventListener("started", () => setStatus("running"));
+      source.addEventListener("retry", () => void poll(false));
+      source.addEventListener("completed", (event) => {
+        stop();
+        const payload = JSON.parse((event as MessageEvent).data) as { runId?: string };
+        if (payload.runId) {
+          setStatus("completed");
+          router.replace(`/dashboard/runs/${encodeURIComponent(payload.runId)}`);
+        } else void poll(false);
+      });
+      for (const type of ["failed", "cancelled", "unavailable"]) {
+        source.addEventListener(type, () => {
+          stop();
+          setTransport("polling");
+          void poll(true);
+        });
+      }
+      source.onerror = () => {
+        if (!live) return;
+        if (source?.readyState === EventSource.CLOSED) {
+          // The server refused the stream (for example a lost session): fall back to polling.
+          streaming = false;
+          setTransport("polling");
+          timer = setTimeout(() => void poll(true), 2500);
+        } else {
+          setConnection("Connection interrupted. Reconnecting…");
+        }
+      };
+    };
+
+    void poll(true);
     return () => {
       live = false;
       clearTimeout(timer);
+      source?.close();
     };
   }, [id, router]);
 
@@ -228,6 +299,12 @@ export default function JobPage() {
               </dd>
             </div>
           </dl>
+          {active && (
+            <p className="m-0 mt-4 flex items-center gap-2 text-xs text-fg-muted" data-transport={transport}>
+              <span aria-hidden="true" className={cn("size-2 rounded-full", transport === "stream" ? "bg-success" : "bg-fg-subtle")} />
+              {transport === "stream" ? "Live: events stream as the worker records them." : "Checking for updates every few seconds."}
+            </p>
+          )}
         </Card>
 
         <section aria-labelledby="feed-heading">

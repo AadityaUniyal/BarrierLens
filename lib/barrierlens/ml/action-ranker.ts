@@ -45,6 +45,9 @@ export class ActionRanker {
     currentFocusSelector: string,
     history: string[] = []
   ): Promise<ActionRankScore> {
+    if (process.env.BARRIERLENS_AGENT_POLICY === 'rules') {
+      return this.rankNextAction(goal, nodes, currentFocusSelector, history);
+    }
     const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (!isOnline) {
       return this.rankNextAction(goal, nodes, currentFocusSelector, history);

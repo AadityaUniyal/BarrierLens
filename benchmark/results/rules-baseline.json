@@ -1,0 +1,457 @@
+{
+  "policy": "rules",
+  "repeats": 3,
+  "maxSteps": 15,
+  "cases": 11,
+  "durationSeconds": 414,
+  "stability": "11/11 cases gave identical scored results on every repeat",
+  "errors": 0,
+  "metrics": {
+    "trap": {
+      "tp": 3,
+      "fp": 6,
+      "fn": 3,
+      "precision": 0.333,
+      "recall": 0.5,
+      "f1": 0.4
+    },
+    "unreachable": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 6,
+      "precision": null,
+      "recall": 0,
+      "f1": null
+    },
+    "name": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "silent": {
+      "tp": 3,
+      "fp": 6,
+      "fn": 3,
+      "precision": 0.333,
+      "recall": 0.5,
+      "f1": 0.4
+    }
+  },
+  "results": [
+    {
+      "file": "trap-dialog-no-escape.html",
+      "runs": [
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "trap",
+              "title": "Silent State Change / Unannounced Error"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "trap",
+              "title": "Silent State Change / Unannounced Error"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "trap",
+              "title": "Silent State Change / Unannounced Error"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "trap-editor-tab.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "trap"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "trap"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "trap"
+          ],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "unreachable-div-button.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "unreachable-negative-tabindex.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "unreachable"
+          ],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "name-icon-controls.html",
+      "runs": [
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "silent-form-error.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "silent"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "silent"
+          ],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "silent"
+          ],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "silent-cart-toast.html",
+      "runs": [
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-accessible-dialog.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "element:button#open",
+              "title": "Silent State Change / Unannounced Error"
+            },
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "element:button#open",
+              "title": "Silent State Change / Unannounced Error"
+            },
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [
+            {
+              "category": "silent",
+              "kind": "silent_state_change",
+              "location": "element:button#open",
+              "title": "Silent State Change / Unannounced Error"
+            },
+            {
+              "category": "trap",
+              "kind": "keyboard_trap",
+              "location": "element:a",
+              "title": "Deterministic Keyboard Trap Detected"
+            }
+          ],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-roving-widgets.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-announced-changes.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-named-controls.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    }
+  ]
+}

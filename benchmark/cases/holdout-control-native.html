@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Control: native dialog and disclosure</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}</style></head><body>
+<main><h1>Help</h1>
+<details><summary>Shipping times</summary><p>2 to 4 days.</p></details>
+<button id="open" type="button">Contact us</button>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt">Contact</h2><label>Message <textarea id="msg"></textarea></label> <button id="sendmsg" type="button">Send</button></dialog>
+<p><a href="/faq">FAQ</a></p></main>
+<script>document.getElementById('open').addEventListener('click',()=>document.getElementById('dlg').showModal());</script>
+</body></html>

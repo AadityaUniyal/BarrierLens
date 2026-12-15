@@ -23,7 +23,9 @@
     "worker": "node --import tsx scripts/worker.mjs",
     "backend": "python backend/app.py",
     "test:tokens": "node scripts/verify-design-tokens.mjs",
-    "test:a11y": "node scripts/verify-a11y.mjs"
+    "test:a11y": "node scripts/verify-a11y.mjs",
+    "test:unit": "tsx --test tests/engines/*.test.ts",
+    "bench": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1175.0",

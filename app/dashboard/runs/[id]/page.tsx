@@ -3,11 +3,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Download, ExternalLink, RotateCcw } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, RotateCcw, GitCompare } from "lucide-react";
 import type { AuditRun, BarrierFinding } from "@/lib/barrierlens/types";
 import { TriageControl } from "@/components/product/TriageControl";
 import { Alert, Badge, ButtonLink, Card, EmptyState, Kbd, Skeleton, buttonClasses, cn } from "@/components/ui";
 import { Tabs } from "@/components/ui/tabs";
+import { Replay } from "@/components/workspace/replay";
 import { PageHeader, Stat } from "@/components/workspace/page-header";
 import {
   absoluteTime,
@@ -25,11 +26,13 @@ function Timeline({
   findings,
   selectedId,
   onSelect,
+  activeStepIdx,
 }: {
   run: AuditRun;
   findings: BarrierFinding[];
   selectedId?: string;
   onSelect: (id: string) => void;
+  activeStepIdx?: number;
 }) {
   return (
     <ol aria-label="Journey steps" className="journey-steps relative m-0 grid list-none gap-0 p-0">
@@ -37,7 +40,11 @@ function Timeline({
         const related = findings.filter((f) => f.stepIdx === step.idx);
         const last = index === run.steps.length - 1;
         return (
-          <li key={step.idx} className="relative grid grid-cols-[2rem_1fr] gap-3 pb-5">
+          <li
+            key={step.idx}
+            aria-current={step.idx === activeStepIdx ? "step" : undefined}
+            className={cn("relative grid grid-cols-[2rem_1fr] gap-3 rounded-md pb-5", step.idx === activeStepIdx && "bg-accent-soft/60 outline outline-2 outline-offset-4 outline-accent")}
+          >
             {/* The focus path: a line between steps, a node per step, red where a barrier was observed. */}
             {!last && <span aria-hidden="true" className="absolute left-4 top-8 bottom-0 w-0.5 -translate-x-1/2 bg-accent/60" />}
             <span
@@ -200,6 +207,7 @@ function RunView() {
   const findingParam = params.get("finding");
   const [run, setRun] = useState<AuditRun | null>(null);
   const [error, setError] = useState("");
+  const [replayIndex, setReplayIndex] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -318,6 +326,10 @@ function RunView() {
               <Download aria-hidden="true" />
               JSON
             </a>
+            <ButtonLink href={`/dashboard/runs/${encodeURIComponent(run.id)}/compare`}>
+              <GitCompare aria-hidden="true" />
+              Compare
+            </ButtonLink>
             <ButtonLink href={rerunHref} variant="primary">
               <RotateCcw aria-hidden="true" />
               Audit again
@@ -333,6 +345,10 @@ function RunView() {
         <Stat label="Task goal" value={run.taskSuccess ? "Reached" : "Not shown"} hint="Agent's report, needs review" />
       </dl>
 
+      {run.steps.length > 0 && (
+        <Replay run={run} findings={findings} index={Math.min(replayIndex, run.steps.length - 1)} onIndexChange={setReplayIndex} onSelectFinding={select} />
+      )}
+
       <div className="grid gap-8 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
         <section aria-labelledby="timeline-heading" className="min-w-0">
           <h2 id="timeline-heading" className="m-0 text-lg font-semibold tracking-tight">
@@ -340,7 +356,7 @@ function RunView() {
           </h2>
           <p className="m-0 mb-5 mt-1 text-sm text-fg-muted">Focus movements in the order they were recorded.</p>
           {run.steps.length ? (
-            <Timeline run={run} findings={findings} selectedId={selected?.id} onSelect={select} />
+            <Timeline run={run} findings={findings} selectedId={selected?.id} onSelect={select} activeStepIdx={run.steps[replayIndex]?.idx} />
           ) : (
             <p className="m-0 text-sm text-fg-muted">No steps were recorded.</p>
           )}

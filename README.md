@@ -41,6 +41,8 @@ npm run lint
 npm run test:security   # target policy, auth guard, report integrity, webhook transport
 npm run test:engines    # focus-trap, accessible-name, announcement-gap and state-graph fixture suites
 npm run test:tokens     # WCAG 2.2 AA contrast of every design-token pairing, light and dark
+npm run test:unit       # run diff, focus-cycle rule, reproduction scripts
+npm run bench           # detector precision/recall on the labelled corpus (see docs/BENCHMARK.md)
 npm run build
 ```
 
@@ -61,13 +63,25 @@ npm run barrierlens:ci -- --url=https://example.com
 
 For a trusted local fixture, set `ALLOW_PRIVATE_TARGETS=true` outside production and pass its URL. The CLI will reject a missing target or an invalid effort budget. An effort budget requires a measured comparison baseline; current audits return `effortRatio: null`, so an explicitly requested budget fails as unavailable.
 
+## Detector accuracy
+
+The audit pipeline is measured, not asserted. `npm run bench` runs it on 18 labelled pages
+(barriers plus accessible negative controls) and scores each finding against the exact element.
+In the reproducible rules policy, with 3 repeats, every case gave identical results. Precision is
+1.00 in all four categories. Recall is 1.00 for traps, unreachable controls and silent changes,
+and 0.67 for accessible names (an icon-font glyph is still treated as a name). Before this work,
+trap and silent-change precision was 0.33 and unreachable controls were never reported. CI fails
+if any category's F1 drops below 0.8. Method, held-out results and limits:
+[docs/BENCHMARK.md](docs/BENCHMARK.md).
+
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
 | `app/` | Next.js App Router pages and the owner-scoped API (audit enqueue/status/events/cancel, runs, findings, targets, API keys, webhooks, auth, health) |
 | `lib/barrierlens/agent/` | `AuditorCore`: drives Playwright through a keyboard journey and records each step |
-| `lib/barrierlens/engines/` | Detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
+| `benchmark/` | Labelled corpus (`cases/`, `manifest.json`) and recorded results |
+| `lib/barrierlens/engines/` | Deterministic keyboard sweep and detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
 | `lib/barrierlens/worker/` | Postgres job queue: enqueue, lease/heartbeat worker, progress events |
 | `lib/barrierlens/security/` | Target URL policy, auth guard, API key rate limits |
 | `components/workspace/` | Workspace page header, list rows and formatting helpers |

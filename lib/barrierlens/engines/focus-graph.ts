@@ -22,6 +22,8 @@ export class FocusGraphEngine {
   private edges: FocusEdge[] = [];
   private focusOrderList: FocusNode[] = [];
   private focusLossEvents: FocusLossFinding[] = [];
+  /** Facts about the last forward Tab walk, used to tell a trap from a page that wraps around. */
+  lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0 };
 
   /**
    * Register or retrieve a focus node
@@ -286,6 +288,7 @@ export class FocusGraphEngine {
     // Step 1: Forward Tab traversal
     const visitedTransitions = new Set<string>();
     let consecutiveRepeats = 0;
+    this.lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0 };
 
     for (let step = 0; step < maxSteps; step++) {
       const beforeSnapshot = currentSnapshot;
@@ -298,6 +301,9 @@ export class FocusGraphEngine {
 
       const latencyMs = Math.round(performance.now() - startTime);
       currentSnapshot = await this.getActiveElementSnapshot(page);
+      this.lastTraversal.forwardPresses++;
+      // Tabbing past the last control leaves the document (focus goes to browser UI).
+      if (currentSnapshot.isBody && !beforeSnapshot.isBody) this.lastTraversal.documentExits++;
 
       // Focus Loss Detection during Tab navigation
       if (detectLoss && !beforeSnapshot.isBody && currentSnapshot.isBody) {
@@ -327,6 +333,7 @@ export class FocusGraphEngine {
           consecutiveRepeats++;
           if (consecutiveRepeats >= 3) {
             // Reached stable cycle
+            this.lastTraversal.endedInCycle = true;
             break;
           }
         } else {

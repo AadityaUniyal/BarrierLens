@@ -94,3 +94,16 @@ The original audit remains the source of the intended final scope. This status f
 - Verified locally against the production build: TypeScript, lint, token contrast, the axe gate (0 violations on `/`, `/login`, `/design`, light and dark), dialog/tabs keyboard checks, 360px reflow, the public-UI foundation check, and 18/18 security tests.
 - Authenticated journey (`scripts/verify-visual-journey.ts`) passed against the configured database with disposable accounts, which it removed afterwards: signup, queued-audit cancellation, webhook CRUD, saved target → new audit → worker → run detail, two-user isolation, and zero axe violations on eight workspace pages in light and dark. It found and fixed a sidebar overflow (fieldset min-content width) and three stale test expectations.
 - Observed: two runs of the same goal on https://example.com recorded 8 and 2 steps with different task outcomes. Run-to-run variance in the agent is real and is a target for the Phase 4 benchmark.
+
+## Rebuild Phase 4 — engine depth (15 December 2026)
+
+- Detector benchmark (`npm run bench`, `docs/BENCHMARK.md`): 18 labelled pages including accessible negative controls and 7 held-out cases, scored per element against the real `AuditorCore` pipeline. Baseline vs now (rules policy, 3 repeats, all cases stable): trap precision 0.33 → 1.00, recall 0.50 → 1.00; unreachable recall 0 → 1.00; silent-change precision 0.33 → 1.00, recall 0.50 → 1.00; names 1.00 precision, 0.67 recall (icon-font glyph missed). CI job `detector-benchmark` fails below F1 0.8.
+- Reproducible agent policy (`BARRIERLENS_AGENT_POLICY=rules`): no model calls. The earlier run-to-run variance came from model-chosen keys deciding what was tested.
+- Deterministic keyboard sweep before each journey: Tarjan analysis of the full Tab/arrow/Shift+Tab focus graph, closed-cycle trap rule guarded by document exits, and reachability of every operable control including CDP-detected click listeners. Open dialogs get a containment probe. Removed: trap evidence from the agent's own walk and the symbolic modal check keyed to a fixture selector.
+- Observer now records added text nodes (the common `textContent = …` error pattern); a change is not silent when focus moves inside it.
+- Live job progress over Server-Sent Events (`/api/audit/stream/[id]`): tails the durable event log, `Last-Event-ID` resume, heartbeat, lifetime cap, owner check; the job page falls back to polling.
+- Run diff (`/dashboard/runs/[id]/compare`): findings matched by kind and element (trap cycles order-independent) into new / resolved / still present; unit-tested.
+- Replay on the run page: step-through player synced to the timeline, plus "Copy as Playwright script" that reproduces the recorded keys from a fresh load (string-escaped; unit-tested).
+- Fixed a latent worker bug: tsx-compiled functions passed to `page.evaluate` referenced `__name`, which does not exist in the page; audited pages now get a no-op helper.
+- Verified: TypeScript, lint, build, 13/13 unit tests, week 2–5 engine suites, 18/18 security tests, token contrast, axe gate. The authenticated journey was extended to cover the stream, replay and compare pages but has not been re-run for this phase (it writes disposable accounts to the configured database).
+

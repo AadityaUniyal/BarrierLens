@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Control: roving tabs and radios</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}.dialog{border:2px solid #333;padding:1rem;margin:1rem 0}</style></head><body>
+<main><h1>Plans</h1>
+<div role="tablist" aria-label="Billing">
+  <button role="tab" id="t1" aria-selected="true" aria-controls="p1" tabindex="0">Monthly</button>
+  <button role="tab" id="t2" aria-selected="false" aria-controls="p2" tabindex="-1">Yearly</button>
+</div>
+<div role="tabpanel" id="p1" aria-labelledby="t1"><p>$10 a month</p></div>
+<div role="tabpanel" id="p2" aria-labelledby="t2" hidden><p>$100 a year</p></div>
+<fieldset><legend>Size</legend>
+<label><input type="radio" name="size" value="s" checked> Small</label>
+<label><input type="radio" name="size" value="m"> Medium</label>
+<label><input type="radio" name="size" value="l"> Large</label></fieldset>
+<button id="buy">Choose plan</button></main>
+<script>
+const tabs=[...document.querySelectorAll('[role=tab]')];
+tabs.forEach((t,i)=>t.addEventListener('keydown',e=>{ if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return; const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];
+ tabs.forEach(x=>{x.tabIndex=-1;x.setAttribute('aria-selected','false');document.getElementById(x.getAttribute('aria-controls')).hidden=true;});
+ n.tabIndex=0;n.setAttribute('aria-selected','true');document.getElementById(n.getAttribute('aria-controls')).hidden=false;n.focus(); }));
+</script></body></html>

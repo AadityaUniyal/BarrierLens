@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Trap: field refocuses itself</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}</style></head><body>
+<main><h1>Shipping</h1>
+<label for="zip">Postcode</label> <input id="zip" data-bench="trap">
+<button id="next">Continue</button> <a href="/cart">Back to cart</a></main>
+<script>const zip=document.getElementById('zip');zip.addEventListener('blur',()=>{ if(zip.value.length<5) setTimeout(()=>zip.focus(),0); });</script>
+</body></html>

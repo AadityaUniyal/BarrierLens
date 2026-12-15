@@ -23,6 +23,7 @@ import { INJECTED_OBSERVER_SCRIPT } from '../cdp/observer-script';
 import { EXTRACT_AX_NODES_SCRIPT, serializeAXTree, SerializedAXNode } from '../cdp/ax-serializer';
 import { extractCDPAXTree } from '../cdp/cdp-ax-extractor';
 import { AxeBaselineRunner } from '../engines/axe-baseline-runner';
+import { runKeyboardSweep, probeContainment } from '../engines/keyboard-sweep';
 import { AutonomousReconEngine } from './recon-engine';
 import { ContextAwareInputFuzzer } from './input-fuzzer';
 import { AuditRun, BarrierFinding, ActionStep, PersonaType, FocusNode } from '../types';
@@ -57,6 +58,33 @@ async function evaluateAfterNavigation<T>(page: Page, evaluate: () => Promise<T>
   }
   throw new Error('Page evaluation did not settle');
 }
+
+// Runs in the page; a string so TypeScript loader helpers never reach the browser.
+const OPEN_DIALOG_OF_ACTIVE = `(() => {
+  const el = document.activeElement;
+  const box = el && el.closest('dialog[open], [role="dialog"], [role="alertdialog"]');
+  if (!box) return null;
+  if (box.id) return '#' + CSS.escape(box.id);
+  const parts = [];
+  for (let node = box; node && node !== document.body; node = node.parentElement) {
+    if (node.id) { parts.unshift('#' + CSS.escape(node.id)); break; }
+    const same = node.parentElement ? Array.from(node.parentElement.children).filter((c) => c.tagName === node.tagName) : [];
+    parts.unshift(node.tagName.toLowerCase() + (same.length > 1 ? ':nth-of-type(' + (same.indexOf(node) + 1) + ')' : ''));
+  }
+  return parts.join(' > ');
+})()`;
+
+/** True when focus now sits inside content that just changed: screen readers announce it on focus. */
+const focusInsideChanged = (selectors: string[]) => `(() => {
+  const active = document.activeElement;
+  if (!active || active === document.body) return false;
+  return ${JSON.stringify(selectors)}.some((selector) => {
+    try {
+      const changed = document.querySelector(selector);
+      return !!changed && changed !== document.body && changed.contains(active);
+    } catch (e) { return false; }
+  });
+})()`;
 
 export interface AuditSessionOptions {
   userId?: string;
@@ -216,6 +244,10 @@ export class AuditorCore {
       this.focusGraph = new FocusGraphEngine();
       this.explorationGraph = new ExplorationStateGraph();
 
+      // tsx/esbuild wrap named inner functions in __name(); functions passed to page.evaluate then
+      // fail in the browser unless the helper exists there too.
+      await page.addInitScript({ content: 'window.__name = window.__name || function (fn) { return fn; };' });
+
       // Register observer script before navigation so it attaches at document creation
       await page.addInitScript({ content: INJECTED_OBSERVER_SCRIPT });
 
@@ -239,6 +271,74 @@ export class AuditorCore {
         const obs = (window as any).__barrierLensObserver;
         if (obs && typeof obs.clear === 'function') obs.clear();
       }).catch(() => {});
+
+      // Deterministic keyboard sweep. Trap and reachability evidence must not depend on which keys
+      // the exploration agent (or a model) happened to choose, so every page gets the same walk.
+      try {
+        const sweep = await runKeyboardSweep(page);
+        onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', reached: sweep.reachedCount, candidates: sweep.candidateCount } });
+        if (sweep.trap) {
+          const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, 0);
+          const sweepTrap: BarrierFinding = {
+            id: crypto.randomUUID(),
+            runId,
+            stepIdx: 0,
+            kind: 'keyboard_trap',
+            trustTier: 'proven',
+            wcagRules: ['WCAG 2.1.2 No Keyboard Trap (Level A)'],
+            severity: impact.severity,
+            severityScore: impact.score,
+            severityInterval: impact.interval,
+            title: 'Keyboard trap',
+            summary: sweep.trap.proofExplanation,
+            certificate: sweep.trap,
+            evidence: {
+              source: 'keyboard_sweep',
+              trappedComponent: sweep.trap.componentNodeIds,
+              reproducingKeySequence: sweep.trap.reproducingKeySequence,
+              escapeResult: sweep.trap.escapeResult ?? null
+            }
+          };
+          findings.push(sweepTrap);
+          onProgress?.({ type: 'finding', data: sweepTrap });
+        }
+        for (const control of sweep.unreachable.slice(0, 25)) {
+          const impact = this.impactModel.scoreFinding('unreachable_control', persona, false, 0);
+          const reason = control.reason === 'click_listener_without_focus'
+            ? 'It responds to pointer clicks but is not focusable, so a keyboard user cannot operate it.'
+            : control.reason === 'negative_tabindex'
+              ? 'tabindex="-1" removes it from the Tab order, and no composite widget provides another way in.'
+              : 'Tab never reached it during the full sweep of the page.';
+          const unreachable: BarrierFinding = {
+            id: crypto.randomUUID(),
+            runId,
+            stepIdx: 0,
+            kind: 'unreachable_control',
+            trustTier: 'observed',
+            wcagRules: ['WCAG 2.1.1 Keyboard (Level A)'],
+            severity: impact.severity,
+            severityScore: impact.score,
+            severityInterval: impact.interval,
+            title: `Control not reachable by keyboard: ${control.name || `<${control.tag}>`}`,
+            summary: reason,
+            selector: control.selector,
+            evidence: { source: 'keyboard_sweep', selector: control.selector, role: control.role, name: control.name, reason: control.reason }
+          };
+          findings.push(unreachable);
+          onProgress?.({ type: 'finding', data: unreachable });
+        }
+        // Start the journey from the page a user would see, not the state the sweep left behind.
+        await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.evaluate(INJECTED_OBSERVER_SCRIPT).catch(() => {});
+        await page.waitForTimeout(300);
+        await page.evaluate(() => {
+          const obs = (window as any).__barrierLensObserver;
+          if (obs && typeof obs.clear === 'function') obs.clear();
+        }).catch(() => {});
+      } catch (sweepErr: any) {
+        console.warn('[AuditorCore] Keyboard sweep warning:', sweepErr?.message || sweepErr);
+        onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', warning: 'Keyboard sweep did not complete; trap and reachability checks are partial.' } });
+      }
 
       const statusCode = navResponse?.status() || 200;
       const pageTitle = await page.title().catch(() => '');
@@ -511,6 +611,7 @@ export class AuditorCore {
       // Autonomous Exploration Loop under Physical Persona Constraints
       // -------------------------------------------------------------
       let previousActiveSelector = '';
+      const probedDialogs = new Set<string>();
 
       for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
         await sessionOptions?.checkCancellation?.();
@@ -693,31 +794,9 @@ export class AuditorCore {
           this.focusGraph.addEdge(previousActiveSelector, currentActive, (decision.key as any) || 'Tab');
         }
 
-        // 6. Tarjan SCC Keyboard Trap Verification
-        const trapCert = this.focusGraph.findKeyboardTraps(keyHistory);
-        if (trapCert && !findings.some(f => f.kind === 'keyboard_trap')) {
-          const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, stepIdx);
-          const trapFinding: BarrierFinding = {
-            id: crypto.randomUUID(),
-            runId,
-            stepIdx,
-            kind: 'keyboard_trap',
-            trustTier: 'proven',
-            wcagRules: ['WCAG 2.1.2 No Keyboard Trap (Level A)'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
-            title: 'Deterministic Keyboard Trap Detected',
-            summary: trapCert.proofExplanation,
-            certificate: trapCert,
-            evidence: {
-              trappedComponent: trapCert.componentNodeIds,
-              reproducingKeySequence: trapCert.keySequence
-            }
-          };
-          findings.push(trapFinding);
-          onProgress?.({ type: 'finding', data: trapFinding });
-        }
+        // 6. Traps: the page-level sweep covers the initial page; open dialogs are probed below.
+        // The agent's own walk is not used as trap evidence: its mixed keys (Tab, Escape, Shift+Tab)
+        // form cycles on ordinary pages, which made it report traps that do not exist.
 
         // 7. Announcement-Gap Detector (Silent State Changes)
         const domMutations = (observerData.events as any[])
@@ -817,7 +896,13 @@ export class AuditorCore {
           });
         }
 
-        if (observationComplete && (silentGap.detected || (cmsdCert && cmsdCert.cognitiveExclusionDetected)) && !findings.some(f => f.kind === 'silent_state_change')) {
+        // Focus moving into the changed content (an opened dialog, a revealed panel) is announced.
+        const changedSelectors = domMutations.map((m: any) => m.selector).filter((sel: string) => sel && sel.length < 300).slice(0, 20);
+        const focusAnnouncesChange = silentGap.detected && changedSelectors.length > 0 &&
+          Boolean((await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(focusInsideChanged(changedSelectors)))).value);
+
+        // The divergence score enriches evidence but is not a trigger on its own: it ignores focus.
+        if (observationComplete && silentGap.detected && !focusAnnouncesChange && !findings.some(f => f.kind === 'silent_state_change')) {
           const impact = this.impactModel.scoreFinding('silent_state_change', persona, true, stepIdx);
           const gapCertificate = (silentGap as any).certificate;
 
@@ -851,57 +936,50 @@ export class AuditorCore {
           onProgress?.({ type: 'finding', data: silentFinding });
         }
 
-        // 8. Symbolic Assistive Model Checking (SAMC) via ATL* Concurrent Game Verification
-        const activeModalSel = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(() => {
-          const m = document.querySelector('[role="dialog"], #trap-modal, [aria-modal="true"]');
-          return m ? (m.id ? '#' + m.id : '[role="dialog"]') : null;
-        }))).value;
-
-        if (activeModalSel && !findings.some(f => f.kind === 'keyboard_trap')) {
-          const samcProof = await this.samcChecker.verifyModalEscapeGame(page, activeModalSel, previousActiveSelector);
-          if (!samcProof.holds) {
+        // 8. Dialog containment probe: when focus is inside an open dialog, test the standard ways
+        // out (Tab, Shift+Tab, Escape, a Close/Cancel control). Only a dialog with none of them is a trap.
+        const openDialog = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(OPEN_DIALOG_OF_ACTIVE))).value as string | null;
+        if (openDialog && !probedDialogs.has(openDialog) && !findings.some(f => f.kind === 'keyboard_trap')) {
+          probedDialogs.add(openDialog);
+          const probe = await probeContainment(page, openDialog);
+          if (probe.contained) {
             const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, stepIdx);
-            const findingId = crypto.randomUUID();
-            const samcFinding: BarrierFinding = {
-              id: findingId,
+            const dialogTrap: BarrierFinding = {
+              id: crypto.randomUUID(),
               runId,
               stepIdx,
               kind: 'keyboard_trap',
               trustTier: 'proven',
-              wcagRules: samcProof.statutoryWCAG,
+              wcagRules: ['WCAG 2.1.2 No Keyboard Trap (Level A)'],
               severity: impact.severity,
               severityScore: impact.score,
               severityInterval: impact.interval,
-              title: `SAMC ATL* Violation: ${samcProof.propertyVerified}`,
-              summary: samcProof.counterexample?.mathematicalExplanation || 'Formal proof demonstrates user has no physical keyboard strategy to dismiss active modal scope.',
-              evidence: {
-                property: samcProof.propertyVerified,
-                formulaLaTeX: samcProof.formulaLaTeX,
-                proofHash: samcProof.proofHash,
-                counterexample: samcProof.counterexample,
-                counterexampleTrace: samcProof.counterexample?.trace.map(t => `${t.player}: ${t.action} -> ${t.outcome}`) || [],
-                statesEvaluated: samcProof.statesEvaluated,
-                transitionsEvaluated: samcProof.transitionsEvaluated,
-                violationState: samcProof.counterexample?.violationState || 's_trap_deadlock',
-                targetSelector: activeModalSel
-              },
+              title: 'Keyboard trap in dialog',
+              summary: `Focus stayed inside ${openDialog} through ${probe.keysTried.length} key presses (Tab, Shift+Tab, Escape), and the dialog has no reachable Close or Cancel control.`,
               certificate: {
                 detected: true,
                 trapType: 'modal_deadlock',
-                componentNodeIds: [activeModalSel],
-                entryNodeId: activeModalSel,
-                reproducingKeySequence: ['Escape'],
-                keySequence: ['Escape'],
-                cycleNodes: [activeModalSel],
-                cycleTransitions: [{ from: activeModalSel, key: 'Escape', to: activeModalSel }],
+                componentNodeIds: probe.visited,
+                entryNodeId: probe.visited[0] ?? openDialog,
+                reproducingKeySequence: [...keyHistory.slice(-6), ...probe.keysTried],
+                keySequence: probe.keysTried,
+                cycleNodes: probe.visited,
+                cycleTransitions: [],
                 testedEscape: true,
-                escapeResult: 'ignored',
-                proofExplanation: samcProof.counterexample?.mathematicalExplanation || 'Physical Escape key does not terminate modal scope.',
+                escapeResult: probe.escapeResult,
+                proofExplanation: `Tab and Shift+Tab cycled through [${probe.visited.join(', ')}] without leaving ${openDialog}; Escape was ${probe.escapeResult}.`,
                 timestamp: new Date().toISOString()
+              },
+              evidence: {
+                source: 'dialog_probe',
+                targetSelector: openDialog,
+                trappedComponent: probe.visited,
+                keysTried: probe.keysTried,
+                escapeResult: probe.escapeResult
               }
             };
-            findings.push(samcFinding);
-            onProgress?.({ type: 'finding', data: samcFinding });
+            findings.push(dialogTrap);
+            onProgress?.({ type: 'finding', data: dialogTrap });
           }
         }
 

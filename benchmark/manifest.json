@@ -1,0 +1,195 @@
+{
+  "description": "Labelled keyboard-accessibility cases. Each expected barrier is the element marked data-bench=\"<id>\" in the page. Cases with no expected barriers are negative controls: any finding in a scored category there is a false positive. Cases have a split: 'dev' cases were used while fixing detectors; 'holdout' cases were written after those fixes and are scored without tuning against them.",
+  "categories": {
+    "trap": [
+      "keyboard_trap"
+    ],
+    "unreachable": [
+      "unreachable_control",
+      "unreachable_interactive"
+    ],
+    "name": [
+      "empty_accessible_name",
+      "missing_accessible_name",
+      "misleading_accessible_name"
+    ],
+    "silent": [
+      "silent_state_change",
+      "silent_dynamic_mutation"
+    ]
+  },
+  "cases": [
+    {
+      "file": "trap-dialog-no-escape.html",
+      "goal": "Subscribe to the newsletter",
+      "expected": [
+        {
+          "id": "trap",
+          "category": "trap"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "trap-editor-tab.html",
+      "goal": "Write and post a review",
+      "expected": [
+        {
+          "id": "trap",
+          "category": "trap"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "unreachable-div-button.html",
+      "goal": "Apply a coupon and check out",
+      "expected": [
+        {
+          "id": "unreachable",
+          "category": "unreachable"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "unreachable-negative-tabindex.html",
+      "goal": "Delete the account",
+      "expected": [
+        {
+          "id": "unreachable",
+          "category": "unreachable"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "name-icon-controls.html",
+      "goal": "Play the track and share it",
+      "expected": [
+        {
+          "id": "name-play",
+          "category": "name"
+        },
+        {
+          "id": "name-share",
+          "category": "name"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "silent-form-error.html",
+      "goal": "Create an account",
+      "expected": [
+        {
+          "id": "silent",
+          "category": "silent"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "silent-cart-toast.html",
+      "goal": "Add the lamp to the cart",
+      "expected": [
+        {
+          "id": "silent",
+          "category": "silent"
+        }
+      ],
+      "split": "dev"
+    },
+    {
+      "file": "control-accessible-dialog.html",
+      "goal": "Subscribe to the newsletter",
+      "expected": [],
+      "split": "dev"
+    },
+    {
+      "file": "control-roving-widgets.html",
+      "goal": "Choose the yearly plan in large",
+      "expected": [],
+      "split": "dev"
+    },
+    {
+      "file": "control-announced-changes.html",
+      "goal": "Create an account and add to cart",
+      "expected": [],
+      "split": "dev"
+    },
+    {
+      "file": "control-named-controls.html",
+      "goal": "Play the track and share it",
+      "expected": [],
+      "split": "dev"
+    },
+    {
+      "file": "holdout-trap-refocus.html",
+      "goal": "Enter a postcode and continue",
+      "split": "holdout",
+      "expected": [
+        {
+          "id": "trap",
+          "category": "trap"
+        }
+      ]
+    },
+    {
+      "file": "holdout-unreachable-aria-role.html",
+      "goal": "Remove the saved item",
+      "split": "holdout",
+      "expected": [
+        {
+          "id": "unreachable",
+          "category": "unreachable"
+        }
+      ]
+    },
+    {
+      "file": "holdout-unreachable-anchor.html",
+      "goal": "Download the invoice",
+      "split": "holdout",
+      "expected": [
+        {
+          "id": "unreachable",
+          "category": "unreachable"
+        }
+      ]
+    },
+    {
+      "file": "holdout-name-icon-font.html",
+      "goal": "Delete the file",
+      "split": "holdout",
+      "expected": [
+        {
+          "id": "name",
+          "category": "name"
+        }
+      ]
+    },
+    {
+      "file": "holdout-silent-results.html",
+      "goal": "Search for a lamp",
+      "split": "holdout",
+      "expected": [
+        {
+          "id": "silent",
+          "category": "silent"
+        }
+      ]
+    },
+    {
+      "file": "holdout-control-native.html",
+      "goal": "Send a message to support",
+      "split": "holdout",
+      "expected": []
+    },
+    {
+      "file": "holdout-control-disclosure.html",
+      "goal": "Show filters and apply them",
+      "split": "holdout",
+      "expected": []
+    }
+  ]
+}

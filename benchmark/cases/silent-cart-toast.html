@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Silent: cart toast</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}.dialog{border:2px solid #333;padding:1rem;margin:1rem 0}</style></head><body>
+<main><h1>Desk lamp</h1>
+<p>$24</p>
+<button id="add" type="button">Add to cart</button>
+<div id="toast" data-bench="silent"></div></main>
+<script>
+document.getElementById('add').addEventListener('click',()=>{const t=document.createElement('p');t.textContent='Added to cart. 1 item.';t.className='btn';document.getElementById('toast').append(t);});
+</script></body></html>

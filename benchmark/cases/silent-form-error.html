@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Silent: form error</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}.dialog{border:2px solid #333;padding:1rem;margin:1rem 0}</style></head><body>
+<main><h1>Sign up</h1>
+<form id="f" novalidate>
+<label for="mail">Email</label> <input id="mail" type="email">
+<p id="err" data-bench="silent" style="color:#b00020"></p>
+<button id="submit" type="submit">Create account</button>
+</form></main>
+<script>
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();document.getElementById('err').textContent='Enter a valid email address.';});
+</script></body></html>
