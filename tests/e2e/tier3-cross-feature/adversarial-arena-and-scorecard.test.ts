@@ -116,7 +116,7 @@ describe('Tier 3: Adversarial Arena Tremor Injection & Scorecard Radar', () => {
     // Baseline clean run
     const cleanRun: AuditRun = {
       id: 'run_baseline_clean',
-      targetUrl: 'http://localhost:3000/benchmark',
+      targetUrl: 'https://example.com/checkout',
       goal: 'Complete checkout flow',
       persona: 'keyboard',
       status: 'completed',
@@ -176,7 +176,7 @@ describe('Tier 3: Adversarial Arena Tremor Injection & Scorecard Radar', () => {
   it('4. should compute all 5 mandatory axes within normalized bounds [0, 100]', () => {
     const complexRun: AuditRun = {
       id: 'run_complex_eval',
-      targetUrl: 'http://localhost:3000/benchmark',
+      targetUrl: 'https://example.com/checkout',
       goal: 'Explore all interactive widgets',
       persona: 'screen_reader',
       status: 'completed',

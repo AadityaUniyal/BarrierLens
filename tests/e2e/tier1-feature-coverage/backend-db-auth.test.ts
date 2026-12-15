@@ -16,14 +16,15 @@
  * Total: 50 tests
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 
 import { authClient } from '../../../lib/auth-client';
+import { ensureServerRunning, stopServer } from '../harness/server-fixture';
+import { BASE_URL, DISABLED_EXPERIMENTAL_ROUTES, ROUTES } from '../harness/config';
 import {
-  withTemporaryEnv,
   assertDbRejectionOnUnconfigured,
   assertNoMockFallbacks,
   inspectSchemaStatements,
@@ -944,6 +945,50 @@ describe('Tier 1 Part B - Backend, Database & Authentication', () => {
 
       assert.equal(repairState.status, 'error');
       assert.equal(repairState.canRetry, true, 'Retry must remain enabled after failure');
+    });
+  });
+
+  // =========================================================================
+  // Live HTTP API Auth, 410 Experimental Route & Sanitized Error Contracts
+  // =========================================================================
+  describe('Live HTTP API Auth & 410 Route Enforcement', () => {
+    before(async () => {
+      await ensureServerRunning({ timeoutMs: 60000 });
+    });
+
+    after(async () => {
+      await stopServer();
+    });
+
+    it('F35.1: active authenticated API routes reject unauthenticated requests with 401', async () => {
+      const protectedEndpoints: Array<{ method: string; path: string }> = [
+        { method: 'GET', path: ROUTES.api.runsList },
+        { method: 'GET', path: ROUTES.api.runById('11111111-1111-4111-8111-111111111111') },
+        { method: 'GET', path: ROUTES.api.auditById('11111111-1111-4111-8111-111111111111') },
+        { method: 'GET', path: ROUTES.api.auditStatus('11111111-1111-4111-8111-111111111111') },
+        { method: 'GET', path: ROUTES.api.auditEvents('11111111-1111-4111-8111-111111111111') },
+        { method: 'GET', path: ROUTES.api.auditExport('11111111-1111-4111-8111-111111111111') },
+        { method: 'POST', path: ROUTES.api.auditEnqueue },
+        { method: 'POST', path: ROUTES.api.auditCancel },
+        { method: 'GET', path: ROUTES.api.websites },
+        { method: 'GET', path: ROUTES.api.findingsTriage },
+        { method: 'GET', path: ROUTES.api.apiKeys },
+        { method: 'DELETE', path: `${ROUTES.api.apiKeys}?id=not-a-uuid` },
+        { method: 'GET', path: ROUTES.api.webhooks },
+      ];
+
+      for (const ep of protectedEndpoints) {
+        const res = await fetch(`${BASE_URL}${ep.path}`, { method: ep.method });
+        assert.equal(res.status, 401, `Expected 401 for unauthenticated ${ep.method} ${ep.path}, got ${res.status}`);
+      }
+    });
+
+    it('F35.2: all disabled experimental routes return HTTP 410', async () => {
+      for (const route of DISABLED_EXPERIMENTAL_ROUTES) {
+        const method = route === '/api/setup-schema' ? 'POST' : 'GET';
+        const res = await fetch(`${BASE_URL}${route}`, { method });
+        assert.equal(res.status, 410, `Expected 410 for disabled route ${method} ${route}, got ${res.status}`);
+      }
     });
   });
 

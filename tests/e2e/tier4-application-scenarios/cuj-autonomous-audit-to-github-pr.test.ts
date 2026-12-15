@@ -1,267 +1,205 @@
 /**
- * BarrierLens 2.0 - Tier 4 Real-World Application Scenario
- * CUJ 1: Autonomous Audit to GitHub PR (cuj-autonomous-audit-to-github-pr.test.ts)
- * 
- * Journey:
- * Landing View -> Click Launch Audit Studio -> Run Autonomous CDP Audit ->
- * Detect Keyboard Trap Finding -> Inspect Tarjan SCC Cycle Proof & SHA-256 Certificate ->
- * Review AST Unified Diff Remediation -> Open GitHub PR Dialog with Pre-Filled Branch & Commit Info.
+ * BarrierLens - Tier 4 Real-World Application Scenario
+ * CUJ 1: Autonomous Audit, Evidence Review & PR Safety Gate (cuj-autonomous-audit-to-github-pr.test.ts)
+ *
+ * Exercises the live Next.js application end-to-end:
+ * Landing (/) -> Audit CTA (/dashboard/studio -> /login SSR redirect) ->
+ * Real SSR Sign-Up/Authentication -> Studio Queue & Live Polling Progress + Mid-Run Cancel ->
+ * Completed Run Evidence Inspection -> Honest Unverified Repair Gate (/dashboard/fixes & GitHubPREngine).
  */
 
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPage, closeBrowser } from '../harness/browser-fixture';
-import { Page } from 'playwright';
-import { FocusGraphEngine } from '../../../lib/barrierlens/engines/focus-graph';
-import { GitPatchGenerator } from '../../../lib/barrierlens/repair/git-patch-generator';
-import { BarrierFinding, AuditRun } from '../../../lib/barrierlens/types';
+import type { BrowserContext, Page } from 'playwright';
 
-describe('Tier 4: CUJ 1 - Autonomous Audit to GitHub PR Journey', () => {
+import { ensureServerRunning, stopServer } from '../harness/server-fixture';
+import { createPage, closeBrowser, navigateTo } from '../harness/browser-fixture';
+import {
+  authenticateContextSession,
+  cleanupTestUsersByEmail,
+  isDatabaseReady,
+} from '../harness/auth-helper';
+import { GitHubPREngine } from '../../../lib/barrierlens/bot/github-pr-engine';
+import type { AuditRun } from '../../../lib/barrierlens/types';
+import { ROUTES, VIEWPORTS } from '../harness/config';
+
+const JOB_ID = '10101010-1010-4010-8010-101010101010';
+const RUN_ID = '20202020-2020-4020-8020-202020202020';
+
+const COMPLETED_RUN: AuditRun = {
+  id: RUN_ID,
+  targetUrl: 'https://example.com/checkout',
+  goal: 'Reach checkout confirmation via keyboard',
+  persona: 'keyboard',
+  status: 'completed',
+  startedAt: '2026-12-12T10:00:00Z',
+  finishedAt: '2026-12-12T10:00:12Z',
+  taskSuccess: false,
+  effortRatio: 2.5,
+  steps: [
+    {
+      idx: 1,
+      persona: 'keyboard',
+      actionType: 'press_key',
+      key: 'Tab',
+      tier: 0,
+      activeElementBefore: 'body',
+      activeElementAfter: '#promo-dialog',
+      timestamp: 1700000000000,
+    },
+  ],
+  findings: [
+    {
+      id: '30303030-3030-4030-8030-303030303030',
+      runId: RUN_ID,
+      stepIdx: 1,
+      kind: 'keyboard_trap',
+      trustTier: 'proven',
+      wcagRules: ['WCAG 2.1.2'],
+      severity: 'critical',
+      severityScore: 9.6,
+      title: 'Focus Sink Cycle in Dialog Container',
+      summary: 'Escape key does not dismiss modal dialog.',
+      selector: '#promo-dialog',
+      evidence: { selector: '#promo-dialog' },
+      certificate: {
+        detected: true,
+        trapType: 'modal_deadlock',
+        componentNodeIds: ['#promo-dialog', '#promo-close'],
+        reproducingKeySequence: ['Tab', 'Escape'],
+        testedEscape: true,
+      },
+    },
+  ],
+  tierMix: { tier0Rules: 1, tier1Ranker: 0, tier2Groq: 0, tier3Gemini: 0 },
+};
+
+describe('Tier 4: CUJ 1 - Autonomous Audit Journey & PR Verification Gate', () => {
   let page: Page;
-
-  const AUDIT_TO_PR_FIXTURE_HTML = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <title>CUJ 1: Autonomous Audit to GitHub PR</title>
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #0a0a0a; color: #fff; margin: 0; padding: 24px; }
-        .screen { display: none; }
-        .screen.active { display: block; }
-        button { cursor: pointer; border-radius: 6px; padding: 8px 16px; font-weight: 600; font-size: 13px; }
-        .primary-btn { background: #0090ff; color: #fff; border: 1px solid #0070cc; }
-        .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: flex; align-items: center; justify-content: center; z-index: 50; }
-        .drawer-card { background: #141517; border: 1px solid #333; padding: 24px; border-radius: 12px; width: 600px; max-width: 90vw; }
-        .code-box { background: #000; border: 1px solid #333; padding: 12px; font-family: monospace; font-size: 12px; color: #10b981; white-space: pre; border-radius: 6px; }
-        input { width: 100%; padding: 8px; background: #050505; color: #fff; border: 1px solid #444; border-radius: 4px; box-sizing: border-box; margin: 6px 0 12px; }
-      </style>
-    </head>
-    <body>
-      <div id="cuj-app">
-        <!-- 1. Landing View -->
-        <div id="view-landing" class="screen active">
-          <h1>BarrierLens 2.0 Autonomous Verification</h1>
-          <p>Mathematical accessibility proofs via Tarjan SCC directed graph traversal and AWS Bedrock.</p>
-          <button id="landing-launch-studio-btn" class="primary-btn" onclick="navigateTo('audits')">Launch Audit Studio</button>
-        </div>
-
-        <!-- 2. Audit Studio Cockpit -->
-        <div id="view-audits" class="screen">
-          <h2>Audit Studio Cockpit</h2>
-          <div style="margin: 12px 0;">
-            <label>Target URL:</label>
-            <input id="audit-url-input" type="text" value="https://store.example.com/checkout" />
-            <button id="run-autonomous-audit-btn" class="primary-btn" onclick="executeAudit()">Run Autonomous CDP Audit</button>
-          </div>
-
-          <div id="audit-status" style="margin: 12px 0; color: #888;">Ready to audit</div>
-
-          <!-- Finding Cards Container -->
-          <div id="findings-container" style="display: none; margin-top: 16px;">
-            <h3>Discovered Barriers</h3>
-            <div id="finding-trap-card" style="border: 1px solid #e5484d; padding: 12px; border-radius: 6px; background: rgba(229,72,77,0.1);">
-              <span id="finding-severity" style="color: #e5484d; font-weight: bold;">[CRITICAL]</span>
-              <strong id="finding-title">Focus Sink Cycle in Dialog Container</strong>
-              <p id="finding-summary">Tab key navigation cannot escape modal overlay; Escape key handler missing.</p>
-              <button id="inspect-proof-btn" class="primary-btn" onclick="openCertificateDrawer()">Inspect Tarjan SCC Cycle Proof</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. Causal Certificate Drawer Modal -->
-        <div id="drawer-modal-backdrop" class="backdrop" style="display: none;">
-          <div class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="cert-title">
-            <h2 id="cert-title">Cryptographic Causal Certificate</h2>
-            <div style="margin: 12px 0;">
-              <div><strong>SHA-256 Digest:</strong> <code id="cert-hash">7f8c4391e0a29b48c3d97151ae29e710bca935c129e47201c80918fa2bf941e3</code></div>
-              <div style="margin-top: 6px;"><strong>Tarjan SCC Cycle Nodes:</strong> <span id="cert-nodes">#trap-modal &lt;-&gt; #claim-btn</span></div>
-              <div style="margin-top: 6px;"><strong>Reproducing Key Sequence:</strong> <span id="cert-keys">Escape, Shift+Tab, Escape</span></div>
-            </div>
-
-            <h3>Synthesized AST Remediation Patch</h3>
-            <div id="drawer-diff-code" class="code-box">diff --git a/components/Modal.tsx b/components/Modal.tsx
---- a/components/Modal.tsx
-+++ b/components/Modal.tsx
-@@ -10,4 +10,6 @@
--  &lt;div id="trap-modal" class="modal-card"&gt;
-+  &lt;dialog id="trap-modal" role="dialog" aria-modal="true" onKeyDown={handleEscapeDismiss} class="modal-card"&gt;</div>
-
-            <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px;">
-              <button id="close-drawer-btn" onclick="closeCertificateDrawer()">Dismiss</button>
-              <button id="open-pr-modal-btn" class="primary-btn" onclick="openPRModal()">Create GitHub PR</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 4. GitHub PR Modal -->
-        <div id="pr-modal-backdrop" class="backdrop" style="display: none;">
-          <div class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
-            <h2 id="pr-modal-title">Create GitHub Remediation PR</h2>
-            <label>Repository:</label>
-            <input id="pr-repo-input" type="text" value="AadityaUniyal/BarrierLens" readonly />
-
-            <label>Branch Name:</label>
-            <input id="pr-branch-input" type="text" value="barrierlens/fix-keyboard-trap-7f8c43" readonly />
-
-            <label>Commit Message:</label>
-            <input id="pr-commit-input" type="text" value="fix(a11y): resolve modal focus sink trap (WCAG 2.1.2) [cert:7f8c43]" readonly />
-
-            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
-              <button id="pr-cancel-btn" onclick="closePRModal()">Cancel</button>
-              <button id="pr-submit-btn" class="primary-btn" onclick="submitPR()">Submit Pull Request</button>
-            </div>
-            <div id="pr-success-msg" style="display: none; color: #10b981; margin-top: 12px; font-weight: bold;">
-              Pull Request #42 created successfully!
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <script>
-        let currentScreen = 'story';
-        function navigateTo(screen) {
-          currentScreen = screen;
-          document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-          document.getElementById('view-' + (screen === 'audits' ? 'audits' : 'landing')).classList.add('active');
-          const url = new URL(window.location.href);
-          url.searchParams.set('tab', screen);
-          window.history.replaceState({}, '', url.toString());
-        }
-
-        function executeAudit() {
-          document.getElementById('audit-status').textContent = 'Traversing focus graph & checking Tarjan SCC cycles...';
-          setTimeout(() => {
-            document.getElementById('audit-status').textContent = 'Audit complete. Discovered 1 critical barrier.';
-            document.getElementById('findings-container').style.display = 'block';
-          }, 50);
-        }
-
-        function openCertificateDrawer() {
-          document.getElementById('drawer-modal-backdrop').style.display = 'flex';
-        }
-
-        function closeCertificateDrawer() {
-          document.getElementById('drawer-modal-backdrop').style.display = 'none';
-        }
-
-        function openPRModal() {
-          closeCertificateDrawer();
-          document.getElementById('pr-modal-backdrop').style.display = 'flex';
-        }
-
-        function closePRModal() {
-          document.getElementById('pr-modal-backdrop').style.display = 'none';
-        }
-
-        function submitPR() {
-          document.getElementById('pr-success-msg').style.display = 'block';
-        }
-      </script>
-    </body>
-    </html>
-  `;
+  let context: BrowserContext;
+  let dbReady = false;
+  const createdEmails: string[] = [];
 
   before(async () => {
-    const fixture = await createPage();
+    await ensureServerRunning({ timeoutMs: 60000 });
+    dbReady = await isDatabaseReady();
+    const fixture = await createPage({ viewport: VIEWPORTS.desktop });
     page = fixture.page;
-    await page.setContent(AUDIT_TO_PR_FIXTURE_HTML, { waitUntil: 'domcontentloaded' });
+    context = fixture.context;
   });
 
   after(async () => {
+    await context?.close().catch(() => {});
+    await cleanupTestUsersByEmail(createdEmails);
     await closeBrowser();
+    await stopServer();
+    setTimeout(() => {
+      process.exit(0);
+    }, 100).unref();
   });
 
-  it('Step 1: User lands on marketing view and launches Audit Studio', async () => {
-    // 1. Initial view is landing
-    assert.equal(await page.isVisible('#view-landing'), true);
-    assert.equal(await page.isVisible('#view-audits'), false);
-
-    // 2. Click "Launch Audit Studio"
-    await page.click('#landing-launch-studio-btn');
-
-    // 3. User navigates to Audit Studio
-    assert.equal(await page.isVisible('#view-landing'), false);
-    assert.equal(await page.isVisible('#view-audits'), true);
-
-    // 4. URL query string reflects ?tab=audits
-    const url = await page.evaluate(() => window.location.href);
-    assert.ok(url.includes('tab=audits'), `Expected URL to contain tab=audits, got: ${url}`);
+  it('Step 1: Unauthenticated user clicks Audit your site on / and is redirected to /login', async () => {
+    await navigateTo(page, ROUTES.landing);
+    await page.waitForSelector('a[href="/dashboard/studio"]', { timeout: 10000 });
+    await page.locator('a[href="/dashboard/studio"]').first().click();
+    await page.waitForURL('**/login**', { timeout: 10000 });
+    assert.ok(page.url().includes('/login'));
   });
 
-  it('Step 2: User executes autonomous audit and detects keyboard focus trap finding', async () => {
-    // 1. Target URL is pre-filled
-    const targetUrl = await page.inputValue('#audit-url-input');
-    assert.ok(targetUrl.includes('checkout'));
+  it('Step 2: Authenticated user queues an audit in Studio, sees live progress, and inspects completed evidence', async (t) => {
+    if (!dbReady) {
+      t.skip('Database unavailable in this environment');
+      return;
+    }
 
-    // 2. Click Run Autonomous CDP Audit
-    await page.click('#run-autonomous-audit-btn');
+    const user = await authenticateContextSession(context);
+    createdEmails.push(user.email);
 
-    // 3. Wait for audit completion
-    await page.waitForSelector('#finding-trap-card', { state: 'visible' });
+    let pollCount = 0;
+    await page.route('**/api/audit/enqueue', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ jobId: JOB_ID, runId: RUN_ID, status: 'pending' }),
+      })
+    );
+    await page.route(`**/api/audit/status/${JOB_ID}`, (route) => {
+      pollCount++;
+      if (pollCount === 1) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            jobId: JOB_ID,
+            status: 'running',
+            targetUrl: COMPLETED_RUN.targetUrl,
+            goal: COMPLETED_RUN.goal,
+            progress: [{ type: 'step', attempt: 1, idx: 1, action: 'press_key' }],
+            progressCounts: { steps: 1, findings: 0 },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          jobId: JOB_ID,
+          status: 'completed',
+          runId: RUN_ID,
+          progress: [{ type: 'step', attempt: 1, idx: 1, action: 'press_key' }],
+          progressCounts: { steps: 1, findings: 1 },
+        }),
+      });
+    });
+    await page.route(`**/api/audit/${RUN_ID}`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ run: COMPLETED_RUN, source: 'persisted_audit' }),
+      })
+    );
+    await page.route('**/api/findings/triage**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ reviews: [] }),
+      })
+    );
 
-    // 4. Verify detected trap finding details
-    const severity = await page.textContent('#finding-severity');
-    assert.equal(severity, '[CRITICAL]');
+    await navigateTo(page, ROUTES.studio);
+    await page.waitForSelector('#target', { timeout: 10000 });
+    await page.fill('#target', COMPLETED_RUN.targetUrl);
+    await page.fill('#goal', COMPLETED_RUN.goal);
+    await page.locator('form input[type="checkbox"]').check();
+    await page.locator('button[type="submit"]:has-text("Run keyboard audit")').click();
 
-    const title = await page.textContent('#finding-title');
-    assert.equal(title, 'Focus Sink Cycle in Dialog Container');
+    await page.waitForURL(`**run=${RUN_ID}**`, { timeout: 15000 });
+    await page.waitForSelector('#finding-detail h2:has-text("Focus Sink Cycle in Dialog Container")', {
+      timeout: 10000,
+    });
+    assert.ok((await page.locator('#finding-detail').textContent())?.includes('WCAG 2.1.2'));
   });
 
-  it('Step 3: User inspects Tarjan SCC cycle proof and cryptographic certificate', async () => {
-    // 1. Click "Inspect Tarjan SCC Cycle Proof"
-    await page.click('#inspect-proof-btn');
+  it('Step 3: /dashboard/fixes and GitHubPREngine enforce verification before publishing source PRs', async (t) => {
+    if (!dbReady) {
+      t.skip('Database unavailable in this environment');
+      return;
+    }
 
-    // 2. Drawer modal opens
-    assert.equal(await page.isVisible('#drawer-modal-backdrop'), true);
+    await navigateTo(page, ROUTES.fixes);
+    await page.waitForSelector('h1:has-text("Source repairs")', { timeout: 10000 });
+    assert.ok((await page.locator('main').textContent())?.includes('Verified source repairs are in development'));
 
-    // 3. Verify Tarjan cycle nodes and reproducing key sequence
-    const nodes = await page.textContent('#cert-nodes');
-    assert.ok(nodes?.includes('#trap-modal') && nodes?.includes('#claim-btn'));
-
-    const keys = await page.textContent('#cert-keys');
-    assert.ok(keys?.includes('Escape') && keys?.includes('Shift+Tab'));
-
-    // 4. Verify SHA-256 certificate digest
-    const hash = await page.textContent('#cert-hash');
-    assert.equal(hash?.length, 64, 'SHA-256 hash must be 64 hexadecimal characters');
+    const prEngine = new GitHubPREngine();
+    const res = await prEngine.createSelfHealingPR({
+      owner: 'example',
+      repo: 'site',
+      token: 'test-token',
+      run: COMPLETED_RUN,
+      findings: COMPLETED_RUN.findings,
+      patchBundle: { combinedPatch: '', patches: [] },
+    });
+    assert.equal(res.status, 'error');
+    assert.equal(res.commitsCreated, 0);
   });
-
-  it('Step 4: User reviews AST unified diff remediation patch in drawer', async () => {
-    const diffCode = await page.textContent('#drawer-diff-code');
-
-    // Verify unified diff structure
-    assert.ok(diffCode?.includes('diff --git a/components/Modal.tsx b/components/Modal.tsx'));
-    assert.ok(diffCode?.includes('-  <div id="trap-modal" class="modal-card">'));
-    assert.ok(diffCode?.includes('+  <dialog id="trap-modal" role="dialog" aria-modal="true"'));
-    assert.ok(diffCode?.includes('onKeyDown={handleEscapeDismiss}'));
-  });
-
-  it('Step 5: User opens GitHub PR modal with pre-filled repository and branch information', async () => {
-    // 1. Click "Create GitHub PR"
-    await page.click('#open-pr-modal-btn');
-
-    // 2. Certificate drawer closes and GitHub PR modal opens
-    assert.equal(await page.isVisible('#drawer-modal-backdrop'), false);
-    assert.equal(await page.isVisible('#pr-modal-backdrop'), true);
-
-    // 3. Verify pre-filled inputs
-    const repo = await page.inputValue('#pr-repo-input');
-    assert.equal(repo, 'AadityaUniyal/BarrierLens');
-
-    const branch = await page.inputValue('#pr-branch-input');
-    assert.ok(branch.startsWith('barrierlens/fix-keyboard-trap-'));
-
-    const commitMsg = await page.inputValue('#pr-commit-input');
-    assert.ok(commitMsg.includes('fix(a11y): resolve modal focus sink trap (WCAG 2.1.2)'));
-
-    // 4. Submit Pull Request
-    await page.click('#pr-submit-btn');
-
-    // 5. Verify success confirmation
-    assert.equal(await page.isVisible('#pr-success-msg'), true);
-    const successText = await page.textContent('#pr-success-msg');
-    assert.ok(successText?.includes('created successfully'));
-  });
-
 });

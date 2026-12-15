@@ -22,9 +22,7 @@ export class TargetPolicyError extends Error {
 }
 
 function allowPrivateTargets(): boolean {
-  if (process.env.ALLOW_PRIVATE_TARGETS === 'true') return true;
-  if (process.env.ALLOW_PRIVATE_TARGETS === 'false') return false;
-  return process.env.NODE_ENV !== 'production';
+  return process.env.NODE_ENV !== 'production' && process.env.ALLOW_PRIVATE_TARGETS === 'true';
 }
 
 function isPrivateIPv4(address: string): boolean {
@@ -38,6 +36,10 @@ function isPrivateIPv4(address: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && parts[2] === 100))) return true;
+  if (a === 203 && b === 0 && parts[2] === 113) return true;
+  if (a >= 224) return true;
   return false;
 }
 
@@ -46,13 +48,22 @@ function isPrivateIP(address: string): boolean {
   if (version === 4) return isPrivateIPv4(address);
   if (version === 6) {
     const normalized = address.toLowerCase();
-    if (normalized === '::1') return true;
-    if (normalized.startsWith('fe80:')) return true;
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+    if (normalized === '::1' || normalized === '::') return true;
     if (normalized.startsWith('::ffff:')) {
       const mapped = normalized.slice('::ffff:'.length);
       if (isIP(mapped) === 4) return isPrivateIPv4(mapped);
+      const groups = mapped.split(':');
+      if (groups.length === 2) {
+        const high = parseInt(groups[0], 16), low = parseInt(groups[1], 16);
+        return isPrivateIPv4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+      }
     }
+    // Public audits only accept global unicast IPv6, excluding documented
+    // special-use ranges. Everything else needs an explicit local opt-in.
+    const first = parseInt(normalized.split(':')[0], 16);
+    if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff) return true;
+    if (normalized.startsWith('2001:db8:') || normalized === '2001:db8') return true;
+    if (normalized.startsWith('2002:') || normalized.startsWith('3fff:')) return true;
     return false;
   }
   return false;
@@ -80,7 +91,7 @@ export function assertGoal(goal: unknown): string {
 
 /**
  * Resolve a user-supplied target to an absolute http(s) URL.
- * Relative paths (e.g. /benchmark) stay on this deployment so the free demo always works.
+ * Relative paths resolve against this deployment and undergo the same network checks.
  */
 export async function resolvePublicTargetUrl(
   rawInput: unknown,
@@ -89,6 +100,11 @@ export async function resolvePublicTargetUrl(
   let raw = typeof rawInput === 'string' ? rawInput.trim() : '';
   if (!raw) {
     throw new TargetPolicyError('Target URL is required. Please specify a website URL or /benchmark.', 'invalid_url');
+  }
+
+  // Reject URL-parser authority switches before resolving relative input.
+  if (raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new TargetPolicyError('Use an explicit http or https URL without control characters.', 'invalid_url');
   }
 
   // Reject explicit non-http/https schemes immediately
@@ -113,11 +129,6 @@ export async function resolvePublicTargetUrl(
     throw new TargetPolicyError('Enter a valid http or https URL.', 'invalid_url');
   }
 
-  // Relative internal paths (e.g. /benchmark, /fixtures/...) are native testbed routes and always allowed
-  if (isRelativeInternal) {
-    return parsed.toString();
-  }
-
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new TargetPolicyError('Only http and https URLs are allowed.', 'invalid_url');
   }
@@ -125,7 +136,7 @@ export async function resolvePublicTargetUrl(
     throw new TargetPolicyError('URLs with credentials are not allowed.', 'blocked_target');
   }
 
-  const hostname = parsed.hostname.replace(/\.+$/, '').toLowerCase();
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!hostname || BLOCKED_HOSTS.has(hostname)) {
     if (!allowPrivateTargets()) {
       throw new TargetPolicyError(

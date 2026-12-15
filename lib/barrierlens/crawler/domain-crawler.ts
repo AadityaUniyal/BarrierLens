@@ -1,3 +1,5 @@
+import { resolvePublicTargetUrl } from '../security/target-policy';
+
 export type RouteArchetype = 
   | 'landing'
   | 'auth'
@@ -35,6 +37,25 @@ export interface DiscoveredDomainProfile {
  */
 export class DomainCrawler {
   private visitedUrls = new Set<string>();
+
+  private async fetchSameOrigin(url: string, origin: string, signal: AbortSignal): Promise<Response> {
+    let current = url;
+    for (let hop = 0; hop < 5; hop++) {
+      const validated = await resolvePublicTargetUrl(current, origin);
+      if (new URL(validated).origin !== origin) throw new Error('Crawler redirect left the target origin');
+      const response = await fetch(validated, {
+        signal,
+        redirect: 'manual',
+        headers: { 'User-Agent': 'BarrierLens-Domain-Crawler/1.0 (+https://barrierlens.ai)' }
+      });
+      if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+      const location = response.headers.get('location');
+      if (!location) throw new Error('Crawler redirect has no destination');
+      await response.body?.cancel();
+      current = new URL(location, validated).toString();
+    }
+    throw new Error('Crawler redirect limit exceeded');
+  }
 
   /**
    * Classify a URL path or full URL into an interaction archetype
@@ -113,13 +134,7 @@ export class DomainCrawler {
 
     for (const endpoint of sitemapEndpoints) {
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3500);
-        const res = await fetch(endpoint, {
-          signal: controller.signal,
-          headers: { 'User-Agent': 'BarrierLens-Domain-Crawler/1.0 (+https://barrierlens.ai)' }
-        });
-        clearTimeout(timeout);
+        const res = await this.fetchSameOrigin(endpoint, origin, AbortSignal.timeout(3500));
 
         if (res.ok) {
           const xml = await res.text();
@@ -146,6 +161,8 @@ export class DomainCrawler {
    */
   async crawlDomain(entryUrl: string, maxRoutes: number = 30): Promise<DiscoveredDomainProfile> {
     this.visitedUrls.clear();
+
+    entryUrl = await resolvePublicTargetUrl(entryUrl, 'https://barrierlens.ai');
 
     let parsedOrigin = '';
     let domainName = '';
@@ -196,13 +213,7 @@ export class DomainCrawler {
       // Fetch HTML for landing and top routes to extract outbound links
       if (item.depth <= 2 && routes.length < maxRoutes) {
         try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch(item.url, {
-            signal: controller.signal,
-            headers: { 'User-Agent': 'BarrierLens-Domain-Crawler/1.0 (+https://barrierlens.ai)' }
-          });
-          clearTimeout(timeout);
+          const res = await this.fetchSameOrigin(item.url, parsedOrigin, AbortSignal.timeout(4000));
           statusCode = res.status;
 
           if (res.ok) {
@@ -245,7 +256,7 @@ export class DomainCrawler {
         title: 'Home Page',
         archetype: 'landing',
         depth: 0,
-        statusCode: 200
+        statusCode: 0
       };
       routes.unshift(rootRoute);
       archetypes.landing.push(rootRoute);

@@ -56,7 +56,7 @@ export class AWSBedrockClient {
       process.env.AWS_PROFILE ||
       process.env.AWS_ROLE_ARN
     );
-    this.isConfigured = hasStaticKeys || hasRoleOrEnv || process.env.NODE_ENV === 'production';
+    this.isConfigured = hasStaticKeys || hasRoleOrEnv;
 
     // Instantiate real AWS SDK client with SigV4 signing handled internally
     this.sdkClient = this.isConfigured

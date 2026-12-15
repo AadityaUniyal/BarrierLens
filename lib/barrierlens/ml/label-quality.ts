@@ -28,26 +28,26 @@ export class LabelQualityClassifier {
     name: string,
     surroundingText: string = ''
   ): Promise<LabelQualityResult> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (isOnline) {
       try {
         const response = await fetch(`${this.backendUrl}/api/ml/label-quality`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: backendBreaker.getAuthHeaders(),
           body: JSON.stringify({ role, name, surroundingText }),
           signal: AbortSignal.timeout(2000),
         });
 
         if (response.ok) {
           const data = await response.json();
-          backendBreaker.markOnline();
+          backendBreaker.markOnline(this.backendUrl);
           return {
             ...data,
             source: 'gpu_minilm',
           };
         }
       } catch {
-        backendBreaker.markOffline();
+        backendBreaker.markOffline(this.backendUrl);
       }
     }
 

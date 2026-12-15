@@ -39,6 +39,7 @@ export async function getBrowser(options: LaunchOptions = {}): Promise<Browser> 
     '--disable-setuid-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu',
+    '--proxy-bypass-list=127.0.0.1;localhost',
     '--enable-features=NetworkService,NetworkServiceInProcess',
   ];
 

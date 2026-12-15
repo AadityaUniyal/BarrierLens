@@ -1,14 +1,13 @@
 /**
  * BarrierLens E2E Test Suite - Server Fixture
- * 
+ *
  * Manages Next.js server lifecycle: detection, spawning, health checking, and clean teardown.
  */
 
 import { spawn, execSync, ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
-import waitOn from 'wait-on';
-import { BASE_URL, SERVER_PORT, TIMEOUTS } from './config';
+import { BASE_URL, SERVER_HOST, SERVER_PORT, TIMEOUTS } from './config';
 
 let serverProcess: ChildProcess | null = null;
 let serverSpawnedByHarness = false;
@@ -23,7 +22,7 @@ export async function isServerRunning(url = BASE_URL, timeoutMs = 2000): Promise
     const response = await fetch(url, {
       method: 'GET',
       signal: controller.signal,
-      headers: { 'Accept': 'text/html,application/xhtml+xml,application/json' },
+      headers: { Accept: 'text/html,application/xhtml+xml,application/json' },
     });
     clearTimeout(timeout);
     return response.status > 0;
@@ -47,10 +46,12 @@ export interface EnsureServerOptions {
 export async function ensureServerRunning(options: EnsureServerOptions = {}): Promise<{ spawned: boolean; url: string }> {
   const timeoutMs = options.timeoutMs ?? TIMEOUTS.serverStartup;
   const targetPort = options.port ?? SERVER_PORT;
-  const targetUrl = options.port ? `http://127.0.0.1:${targetPort}` : BASE_URL;
+  const targetHost = SERVER_HOST;
+  const targetUrl = options.port ? `http://${targetHost}:${targetPort}` : BASE_URL;
 
   // 1. Check if server is already running
-  if (await isServerRunning(targetUrl, 1500)) {
+  const readyUrl = `${targetUrl.replace(/\/$/, '')}/login`;
+  if (await isServerRunning(readyUrl, 2000)) {
     return { spawned: false, url: targetUrl };
   }
 
@@ -58,17 +59,25 @@ export async function ensureServerRunning(options: EnsureServerOptions = {}): Pr
   const hasDotNext = fs.existsSync(path.join(workspaceRoot, '.next'));
   const useDev = options.dev ?? !hasDotNext;
 
-  const isWindows = process.platform === 'win32';
-  const npmCmd = isWindows ? 'npm.cmd' : 'npm';
-  const commandArgs = useDev ? ['run', 'dev', '--', '-p', String(targetPort)] : ['run', 'start', '--', '-p', String(targetPort)];
+  const nextBin = path.join(workspaceRoot, 'node_modules', 'next', 'dist', 'bin', 'next');
+  const commandArgs = useDev
+    ? [nextBin, 'dev', '-p', String(targetPort), '-H', targetHost]
+    : [nextBin, 'start', '-p', String(targetPort), '-H', targetHost];
 
-  serverProcess = spawn(npmCmd, commandArgs, {
+  serverProcess = spawn(process.execPath, commandArgs, {
     cwd: workspaceRoot,
     stdio: options.silent ? 'ignore' : 'pipe',
-    shell: isWindows,
+    shell: false,
     env: {
       ...process.env,
       PORT: String(targetPort),
+      HOSTNAME: targetHost,
+      NO_PROXY: process.env.NO_PROXY || '127.0.0.1,localhost',
+      no_proxy: process.env.no_proxy || '127.0.0.1,localhost',
+      BETTER_AUTH_URL: targetUrl,
+      NEXT_PUBLIC_APP_URL: targetUrl,
+      BETTER_AUTH_SECRET:
+        process.env.BETTER_AUTH_SECRET || 'e2e-local-auth-secret-minimum-32-characters-long',
     },
   });
 
@@ -99,19 +108,20 @@ export async function ensureServerRunning(options: EnsureServerOptions = {}): Pr
     serverProcess = null;
   });
 
-  // Wait for the server port/URL to become available
-  try {
-    await waitOn({
-      resources: [targetUrl],
-      timeout: timeoutMs,
-      interval: 500,
-      validateStatus: (status) => status < 500,
-    });
-    return { spawned: true, url: targetUrl };
-  } catch (err) {
-    await stopServer();
-    throw new Error(`Failed to start Next.js server at ${targetUrl} within ${timeoutMs}ms: ${String(err)}`);
+  // Wait for the server port/URL to become available via actual HTTP fetch on lightweight /login
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!serverProcess) {
+      throw new Error(`Next.js server process exited before becoming ready at ${targetUrl}`);
+    }
+    if (await isServerRunning(readyUrl, 3000)) {
+      return { spawned: true, url: targetUrl };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
   }
+
+  await stopServer();
+  throw new Error(`Failed to start Next.js server at ${targetUrl} within ${timeoutMs}ms`);
 }
 
 /**

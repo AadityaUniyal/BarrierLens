@@ -289,18 +289,19 @@ export class BarrierGenomeEncoder {
       `task: ${context?.goal || ''}`,
     ].join('. ');
 
-    const isOnline = await backendBreaker.checkAvailability();
+    const backendUrl = backendBreaker.getUrl();
+    const isOnline = await backendBreaker.checkAvailability(backendUrl);
     if (isOnline) {
       try {
-        const response = await fetch(`${backendBreaker.getUrl()}/api/genome/embed`, {
+        const response = await fetch(`${backendUrl}/api/genome/embed`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: backendBreaker.getAuthHeaders(),
           body: JSON.stringify({ text: description }),
           signal: AbortSignal.timeout(3000),
         });
         if (response.ok) {
           const { vector } = await response.json();
-          backendBreaker.markOnline();
+          backendBreaker.markOnline(backendUrl);
           if (Array.isArray(vector) && vector.length === 768) {
             return vector as number[];
           }
@@ -316,7 +317,7 @@ export class BarrierGenomeEncoder {
           }
         }
       } catch {
-        backendBreaker.markOffline();
+        backendBreaker.markOffline(backendUrl);
       }
     }
 

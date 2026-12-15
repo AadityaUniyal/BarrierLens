@@ -21,49 +21,9 @@ export interface TrajectoryEntry {
 }
 
 export class TrajectoryLogger {
-  private tableEnsured = false;
   private buffer: TrajectoryEntry[] = [];
   private flushTimer: NodeJS.Timeout | null = null;
-
-  constructor() {
-    // Periodically flush buffer every 10 seconds
-    this.flushTimer = setInterval(() => {
-      this.flush().catch(() => {});
-    }, 10_000);
-  }
-
-  private async ensureTable(): Promise<void> {
-    if (this.tableEnsured) return;
-    try {
-      await sql`
-        CREATE TABLE IF NOT EXISTS audit_trajectories (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          run_id TEXT NOT NULL,
-          step_index INTEGER NOT NULL,
-          goal TEXT,
-          persona TEXT,
-          current_url TEXT,
-          ax_node_count INTEGER,
-          focused_role TEXT,
-          focused_name TEXT,
-          history_length INTEGER,
-          goal_word_overlap FLOAT,
-          role_priority FLOAT,
-          chosen_action TEXT,
-          chosen_selector TEXT,
-          tier_used INTEGER,
-          llm_confidence FLOAT,
-          resulted_in_finding BOOLEAN DEFAULT FALSE,
-          resulted_in_task_success BOOLEAN DEFAULT FALSE,
-          created_at TIMESTAMPTZ DEFAULT NOW()
-        );
-      `;
-      this.tableEnsured = true;
-    } catch {
-      // Offline fallback: suppress table creation errors
-      this.tableEnsured = true;
-    }
-  }
+  constructor() { this.flushTimer = setInterval(() => { this.flush().catch(() => {}); }, 10_000); this.flushTimer.unref(); }
 
   async log(entry: TrajectoryEntry): Promise<void> {
     this.buffer.push(entry);
@@ -78,7 +38,6 @@ export class TrajectoryLogger {
     this.buffer = [];
 
     try {
-      await this.ensureTable();
       for (const e of entries) {
         await sql`
           INSERT INTO audit_trajectories (

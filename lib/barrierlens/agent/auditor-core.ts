@@ -28,8 +28,8 @@ import { ContextAwareInputFuzzer } from './input-fuzzer';
 import { AuditRun, BarrierFinding, ActionStep, PersonaType, FocusNode } from '../types';
 import { sql } from '../../supabase/db';
 import { trajectoryLogger } from './trajectory-logger';
-import { WebhookDispatcher } from '../integrations/webhook-dispatcher';
 import crypto from 'node:crypto';
+import { resolvePublicTargetUrl } from '../security/target-policy';
 
 const ROLE_PRIORITIES: Record<string, number> = {
   input: 0.9, button: 0.85, textarea: 0.85, select: 0.8, a: 0.7
@@ -43,11 +43,36 @@ function computeGoalOverlap(goal: string, name: string): number {
   return matches.length / goalWords.length;
 }
 
+async function evaluateAfterNavigation<T>(page: Page, evaluate: () => Promise<T>): Promise<{ value: T; navigated: boolean }> {
+  let navigated = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return { value: await evaluate(), navigated }; }
+    catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (!/execution context was destroyed|most likely because of a navigation|cannot find context/i.test(message) || attempt === 2) throw error;
+      navigated = true;
+      await page.waitForLoadState('domcontentloaded', { timeout: 10000 });
+      await page.waitForTimeout(150);
+    }
+  }
+  throw new Error('Page evaluation did not settle');
+}
+
 export interface AuditSessionOptions {
+  userId?: string;
+  jobLease?: { id: string; attempt: number };
+  checkCancellation?: () => Promise<void>;
+  /** Internal verification hook; a rejection rolls back the evidence transaction. */
+  afterRunInsert?: () => Promise<void>;
+  runId?: string;
+  flowId?: string;
+  websiteId?: string;
   extraHeaders?: Record<string, string>;
   cookies?: Array<{ name: string; value: string; domain?: string; path?: string }>;
   storageState?: any;
   bypassConsent?: boolean;
+  /** CI and local inspection can return evidence without creating an ownerless run. */
+  persist?: boolean;
 }
 
 export class AuditorCore {
@@ -81,10 +106,10 @@ export class AuditorCore {
     goal: string,
     persona: PersonaType = 'keyboard',
     maxSteps: number = 15,
-    onProgress?: (event: { type: 'step' | 'finding' | 'complete' | 'status'; data: any }) => void,
+    onProgress?: (event: { type: 'step' | 'finding' | 'complete' | 'status'; data: any }) => void | Promise<unknown>,
     sessionOptions?: AuditSessionOptions
   ): Promise<AuditRun> {
-    const runId = crypto.randomUUID();
+    const runId = sessionOptions?.runId || crypto.randomUUID();
     const startedAt = new Date().toISOString();
 
     let browser: Browser | null = null;
@@ -109,10 +134,71 @@ export class AuditorCore {
     try {
       browser = await BrowserProvider.getBrowser({ headless: true });
       context = await browser.newContext({
+        serviceWorkers: 'block',
         viewport: persona === 'low_vision' ? { width: 320, height: 568 } : { width: 1280, height: 800 },
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 BarrierLens-Auditor/1.0',
         locale: 'en-US',
         extraHTTPHeaders: sessionOptions?.extraHeaders || undefined
+      });
+
+      const targetOrigin = new URL(targetUrl).origin;
+      const validatedHostCache = new Map<string, Promise<boolean>>();
+      const MAX_VALIDATED_HOSTS = 500;
+
+      // Validate every browser request, including redirects and subresources.
+      // Per-audit host memoization avoids redundant DNS lookups across subresources,
+      // while still checking scheme, credentials, and private/blocked targets.
+      // Deployment-level egress rules are still required against DNS rebinding.
+      await context.route('**/*', async route => {
+        try {
+          const reqUrl = route.request().url();
+          if (!reqUrl || reqUrl.startsWith('//') || reqUrl.includes('\\') || /[\u0000-\u001f\u007f]/.test(reqUrl)) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+
+          let parsed: URL;
+          try {
+            parsed = new URL(reqUrl);
+          } catch {
+            await route.abort('blockedbyclient');
+            return;
+          }
+
+          if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+
+          const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+          if (!hostname) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+
+          let hostAllowedPromise = validatedHostCache.get(hostname);
+          if (!hostAllowedPromise) {
+            if (validatedHostCache.size >= MAX_VALIDATED_HOSTS) {
+              const oldestHost = validatedHostCache.keys().next().value;
+              if (oldestHost !== undefined) {
+                validatedHostCache.delete(oldestHost);
+              }
+            }
+            hostAllowedPromise = resolvePublicTargetUrl(parsed.origin, targetOrigin).then(
+              () => true,
+              () => false
+            );
+            validatedHostCache.set(hostname, hostAllowedPromise);
+          }
+
+          if (await hostAllowedPromise) {
+            await route.continue();
+          } else {
+            await route.abort('blockedbyclient');
+          }
+        } catch {
+          await route.abort('blockedbyclient');
+        }
       });
 
       if (sessionOptions?.cookies && sessionOptions.cookies.length > 0) {
@@ -124,6 +210,7 @@ export class AuditorCore {
       }
 
       page = await context.newPage();
+      const auditPage = page;
 
       this.reflexionEngine.clear();
       this.focusGraph = new FocusGraphEngine();
@@ -198,7 +285,12 @@ export class AuditorCore {
             type: 'status',
             data: { message: `Autonomous Reconnaissance: Inferred mission goal: "${activeGoal}" (${mission.landmarks.pageGenre})` }
           });
-        } catch {
+        } catch (reconErr: any) {
+          console.warn('[AuditorCore] Autonomous recon failed:', reconErr?.message || reconErr);
+          onProgress?.({
+            type: 'status',
+            data: { stage: 'recon', warning: 'Autonomous goal deduction failed; using default keyboard traversal goal.' }
+          });
           activeGoal = goal || 'Navigate sequential interactive controls and verify keyboard focus accessibility';
         }
       }
@@ -238,12 +330,16 @@ export class AuditorCore {
             backendDOMNodeId: n.backendDOMNodeId
           }));
         }
-      } catch (cdpErr) {
-        console.warn('[CDP AX] Fallback to evaluator extraction:', cdpErr);
+      } catch (cdpErr: any) {
+        console.warn('[CDP AX] Fallback to evaluator extraction:', cdpErr?.message || cdpErr);
+        onProgress?.({
+          type: 'status',
+          data: { stage: 'ax_extraction', warning: 'CDP accessibility extraction fell back to DOM evaluator.' }
+        });
       }
 
       if (initialNodes.length === 0) {
-        initialNodes = (await page.evaluate(EXTRACT_AX_NODES_SCRIPT)) as SerializedAXNode[];
+        initialNodes = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(EXTRACT_AX_NODES_SCRIPT))).value as SerializedAXNode[];
       }
       
       const focusNodes: FocusNode[] = initialNodes.map((n, idx) => ({
@@ -297,58 +393,117 @@ export class AuditorCore {
           findings.push(af);
           onProgress?.({ type: 'finding', data: af });
         }
-      } catch (axeErr) {
-        console.warn('[AuditorCore] axe-core in-session evaluation non-blocking error:', axeErr);
+      } catch (axeErr: any) {
+        console.warn('[AuditorCore] axe-core in-session evaluation non-blocking error:', axeErr?.message || axeErr);
+        onProgress?.({
+          type: 'status',
+          data: { stage: 'axe_baseline', warning: 'In-session axe-core evaluation encountered a non-blocking error.' }
+        });
       }
 
-      // Check Accessible Name Quality on all interactive nodes
-      for (const node of initialNodes) {
-        const nameEval = this.accNameEngine.evaluateName(node.selector, node.role, node.name);
-        if (!nameEval.isAdequate) {
-          const impact = this.impactModel.scoreFinding('empty_accessible_name', persona, false, 0);
-          findings.push({
-            id: crypto.randomUUID(),
-            runId,
-            stepIdx: 0,
-            kind: nameEval.reason === 'non_descriptive_placeholder' ? 'misleading_accessible_name' : 'empty_accessible_name',
-            trustTier: 'proven',
-            wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 2.4.4 Link Purpose'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
-            title: `Inadequate Accessible Name on <${node.role}>`,
-            summary: nameEval.provenanceExplanation,
-            evidence: {
-              selector: node.selector,
-              role: node.role,
-              computedName: nameEval.computedName,
-              reason: nameEval.reason
-            }
-          });
-        }
+      // Check Accessible Name Quality and Visual-Semantic Affordance on all interactive nodes
+      const domNodeMetadata = await page.evaluate((selectors) => {
+        return selectors.map((selector) => {
+          if (!selector || selector.includes('>>>')) return { domName: '', snippet: '', outerHtml: '' };
+          try {
+            const element = document.querySelector(selector);
+            if (!element) return { domName: '', snippet: '', outerHtml: '' };
+            const labelledBy = element.getAttribute('aria-labelledby');
+            const referenced = labelledBy
+              ?.split(/\s+/)
+              .map((id) => document.getElementById(id)?.textContent?.trim() || '')
+              .filter(Boolean)
+              .join(' ');
+            const domName =
+              element.getAttribute('aria-label')?.trim() ||
+              referenced ||
+              element.textContent?.trim() ||
+              '';
+            const classAttr = element.getAttribute('class') || '';
+            const childIconMeta = Array.from(element.querySelectorAll('svg, img, i, span[class], use'))
+              .slice(0, 6)
+              .map((child) => [
+                child.getAttribute('class') || '',
+                child.getAttribute('aria-label') || '',
+                child.getAttribute('alt') || '',
+                child.getAttribute('data-icon') || '',
+                child.getAttribute('href') || '',
+                child.getAttribute('xlink:href') || ''
+              ].filter(Boolean).join(' '))
+              .filter(Boolean)
+              .join(' ');
+            const outerHtml = (element.outerHTML || '').slice(0, 1200);
+            const snippet = `${classAttr} ${childIconMeta} ${outerHtml}`.trim();
+            return { domName, snippet, outerHtml };
+          } catch {
+            return { domName: '', snippet: '', outerHtml: '' };
+          }
+        });
+      }, initialNodes.map((n) => n.selector || '')).catch((metaErr: any) => {
+        console.warn('[AuditorCore] Interactive node metadata extraction warning:', metaErr?.message || metaErr);
+        return initialNodes.map(() => ({ domName: '', snippet: '', outerHtml: '' }));
+      });
 
-        // Visual-Semantic Affordance Check (SigLIP / ViT heuristic)
-        const affordance = this.affordanceEngine.evaluateIconAffordance(node.selector, node.name, node.role);
-        if (affordance.hasSemanticContradiction) {
-          const impact = this.impactModel.scoreFinding('misleading_accessible_name', persona, false, 0);
-          findings.push({
-            id: crypto.randomUUID(),
-            runId,
-            stepIdx: 0,
-            kind: 'misleading_accessible_name',
-            trustTier: 'proven',
-            wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 1.1.1 Non-text Content'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
-            title: 'Visual-Semantic Affordance Mismatch',
-            summary: affordance.explanation,
-            evidence: {
-              selector: node.selector,
-              detectedIcon: affordance.detectedIconType,
-              accessibleName: node.name
-            }
-          });
+      for (let i = 0; i < initialNodes.length; i++) {
+        const node = initialNodes[i];
+        const meta = domNodeMetadata[i] || { domName: '', snippet: '', outerHtml: '' };
+        // CDP can omit a link's text even when the rendered DOM supplies its name.
+        // Recheck only ambiguous empty names against the current element before reporting.
+        const verifiedName = node.name || meta.domName || '';
+
+        if (!verifiedName.trim()) {
+          const nameEval = this.accNameEngine.evaluateName(node.selector, node.role, verifiedName, meta.outerHtml);
+          if (!nameEval.isAdequate) {
+            const impact = this.impactModel.scoreFinding('empty_accessible_name', persona, false, 0);
+            const nameFinding: BarrierFinding = {
+              id: crypto.randomUUID(),
+              runId,
+              stepIdx: 0,
+              kind: nameEval.reason === 'non_descriptive_placeholder' ? 'misleading_accessible_name' : 'empty_accessible_name',
+              trustTier: 'proven',
+              wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 2.4.4 Link Purpose'],
+              severity: impact.severity,
+              severityScore: impact.score,
+              severityInterval: impact.interval,
+              title: `Inadequate Accessible Name on <${node.role}>`,
+              summary: nameEval.provenanceExplanation,
+              evidence: {
+                selector: node.selector,
+                role: node.role,
+                computedName: nameEval.computedName,
+                reason: nameEval.reason
+              }
+            };
+            findings.push(nameFinding);
+            onProgress?.({ type: 'finding', data: nameFinding });
+          }
+        } else {
+          // Visual-Semantic Affordance Check (SigLIP / ViT heuristic) on named interactive elements
+          const htmlSnippet = meta.snippet || meta.outerHtml || `${node.selector} ${node.role}`;
+          const affordance = this.affordanceEngine.evaluateIconAffordance(node.selector, verifiedName, htmlSnippet);
+          if (affordance.hasSemanticContradiction) {
+            const impact = this.impactModel.scoreFinding('misleading_accessible_name', persona, false, 0);
+            const affordanceFinding: BarrierFinding = {
+              id: crypto.randomUUID(),
+              runId,
+              stepIdx: 0,
+              kind: 'misleading_accessible_name',
+              trustTier: 'proven',
+              wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 1.1.1 Non-text Content'],
+              severity: impact.severity,
+              severityScore: impact.score,
+              severityInterval: impact.interval,
+              title: 'Visual-Semantic Affordance Mismatch',
+              summary: affordance.explanation,
+              evidence: {
+                selector: node.selector,
+                detectedIcon: affordance.detectedIconType,
+                accessibleName: verifiedName
+              }
+            };
+            findings.push(affordanceFinding);
+            onProgress?.({ type: 'finding', data: affordanceFinding });
+          }
         }
       }
 
@@ -358,6 +513,7 @@ export class AuditorCore {
       let previousActiveSelector = '';
 
       for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
+        await sessionOptions?.checkCancellation?.();
         // 1. Get current interactive state representation via CDP Accessibility domain
         let currentNodes: SerializedAXNode[] = [];
         try {
@@ -388,20 +544,20 @@ export class AuditorCore {
               backendDOMNodeId: n.backendDOMNodeId
             }));
           }
-        } catch {
-          // Fallback if CDP session transiently drops
+        } catch (stepCdpErr: any) {
+          console.warn(`[AuditorCore] Step ${stepIdx} CDP AX fallback:`, stepCdpErr?.message || stepCdpErr);
         }
 
         if (currentNodes.length === 0) {
-          currentNodes = (await page.evaluate(EXTRACT_AX_NODES_SCRIPT)) as SerializedAXNode[];
+          currentNodes = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(EXTRACT_AX_NODES_SCRIPT))).value as SerializedAXNode[];
         }
         const compactAX = serializeAXTree(currentNodes);
 
         // Inject Set-of-Marks visual badges for multimodal grounding
         try {
           await this.setOfMarks.injectMarks(page, currentNodes);
-        } catch {
-          // Graceful fallback if transient
+        } catch (somErr: any) {
+          console.warn(`[AuditorCore] Step ${stepIdx} Set-of-Marks injection warning:`, somErr?.message || somErr);
         }
 
         // Episodic self-correction memory
@@ -430,7 +586,7 @@ export class AuditorCore {
 
         // Log trajectory entry for LightGBM training data
         const focusedNode = currentNodes.find(n => n.selector === previousActiveSelector) ?? currentNodes[0];
-        await trajectoryLogger.log({
+        if (sessionOptions?.persist !== false) await trajectoryLogger.log({
           runId,
           stepIndex: steps.length,
           goal: activeGoal,
@@ -451,13 +607,14 @@ export class AuditorCore {
         });
 
         // 3. Execute Action strictly inside Persona bounds
+        const actionUrlBefore = page.url();
         const stepStartTime = performance.now();
         const actionTimestamp = Date.now();
         let actionType: ActionStep['actionType'] = 'press_key';
 
         if (decision.action === 'finish_task') {
           taskSuccess = true;
-          steps.push({
+          const finishStep: ActionStep = {
             idx: stepIdx,
             persona,
             actionType: 'wait',
@@ -465,7 +622,9 @@ export class AuditorCore {
             timestamp: actionTimestamp,
             latencyMs: Math.round(performance.now() - stepStartTime),
             reasoning: decision.thought
-          });
+          };
+          steps.push(finishStep);
+          onProgress?.({ type: 'step', data: finishStep });
           break;
         }
 
@@ -493,19 +652,21 @@ export class AuditorCore {
           keyHistory.push(keyToPress);
         }
 
+        await sessionOptions?.checkCancellation?.();
         await page.waitForTimeout(400);
 
         // 4. Capture Observer Events (Focus and Mutations)
-        const observerData = await page.evaluate(() => {
+        const observed = await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(() => {
           const obs = (window as any).__barrierLensObserver;
           if (!obs) return { events: [], announcements: [] };
           const data = { events: obs.getEvents(), announcements: obs.getAnnouncements() };
           obs.clear();
           return data;
-        });
+        }));
+        const observerData = observed.value;
 
         // 5. Update Directed Focus Graph
-        const currentActive = await page.evaluate(() => {
+        const activeResult = await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(() => {
           const el = document.activeElement;
           if (!el || el === document.body) return 'body';
           if (el.id) return el.tagName.toLowerCase() + '#' + el.id;
@@ -524,7 +685,9 @@ export class AuditorCore {
             }
           }
           return el.tagName.toLowerCase();
-        });
+        }));
+        const currentActive = activeResult.value;
+        const observationComplete = !observed.navigated && !activeResult.navigated && page.url() === actionUrlBefore;
 
         if (previousActiveSelector && currentActive && previousActiveSelector !== currentActive) {
           this.focusGraph.addEdge(previousActiveSelector, currentActive, (decision.key as any) || 'Tab');
@@ -654,7 +817,7 @@ export class AuditorCore {
           });
         }
 
-        if ((silentGap.detected || (cmsdCert && cmsdCert.cognitiveExclusionDetected)) && !findings.some(f => f.kind === 'silent_state_change')) {
+        if (observationComplete && (silentGap.detected || (cmsdCert && cmsdCert.cognitiveExclusionDetected)) && !findings.some(f => f.kind === 'silent_state_change')) {
           const impact = this.impactModel.scoreFinding('silent_state_change', persona, true, stepIdx);
           const gapCertificate = (silentGap as any).certificate;
 
@@ -689,10 +852,10 @@ export class AuditorCore {
         }
 
         // 8. Symbolic Assistive Model Checking (SAMC) via ATL* Concurrent Game Verification
-        const activeModalSel = await page.evaluate(() => {
+        const activeModalSel = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(() => {
           const m = document.querySelector('[role="dialog"], #trap-modal, [aria-modal="true"]');
           return m ? (m.id ? '#' + m.id : '[role="dialog"]') : null;
-        });
+        }))).value;
 
         if (activeModalSel && !findings.some(f => f.kind === 'keyboard_trap')) {
           const samcProof = await this.samcChecker.verifyModalEscapeGame(page, activeModalSel, previousActiveSelector);
@@ -754,7 +917,8 @@ export class AuditorCore {
           activeElementAfter: currentActive,
           timestamp: actionTimestamp,
           latencyMs: Math.round(performance.now() - stepStartTime),
-          reasoning: decision.thought
+          reasoning: decision.thought,
+          observationInterrupted: !observationComplete
         };
 
         steps.push(stepRecord);
@@ -778,8 +942,8 @@ export class AuditorCore {
             action: stepRecord
           });
           lastFpHash = stepFp.hash;
-        } catch {
-          // Graceful fallback for offline / transient states
+        } catch (graphErr: any) {
+          console.warn(`[AuditorCore] Step ${stepIdx} state graph update warning:`, graphErr?.message || graphErr);
         }
 
         previousActiveSelector = currentActive;
@@ -791,7 +955,12 @@ export class AuditorCore {
       }
 
     } catch (err: any) {
-      console.error('[BarrierLens Auditor Core] Run error:', err);
+      const stageError = err instanceof Error ? err : new Error(String(err));
+      onProgress?.({
+        type: 'status',
+        data: { stage: 'audit_execution', error: stageError.message }
+      });
+      throw stageError;
     } finally {
       try {
         if (page) await this.setOfMarks.clearMarks(page);
@@ -803,33 +972,15 @@ export class AuditorCore {
     // -------------------------------------------------------------
     // Resilient Exploration Handling
     // -------------------------------------------------------------
-    if (steps.length === 0) {
-      console.warn('[Auditor Core] No interactive steps recorded during run on:', targetUrl);
-      steps.push({
-        idx: 1,
-        persona: persona,
-        actionType: 'wait',
-        tier: 0,
-        activeElementBefore: 'body',
-        activeElementAfter: 'body',
-        reasoning: 'Evaluated document root: zero interactive elements could be focused or page navigation terminated early.',
-        timestamp: Date.now(),
-        latencyMs: 50
-      });
-      tierMix.tier0Rules = 1;
-    }
-
-    // -------------------------------------------------------------
-    // Metamorphic Testing: Compute Effort Ratio
-    // (Constrained Steps / Baseline Mouse Steps)
-    // -------------------------------------------------------------
-    const baselineSteps = Math.max(2, Math.round(steps.length / 3.8));
-    const effortRatio = steps.length > 0 ? Math.round((steps.length / baselineSteps) * 10) / 10 : 1.0;
+    // A comparable mouse baseline has not been measured for this journey.
+    const effortRatio = null;
 
     const finishedAt = new Date().toISOString();
 
     const auditRunResult: AuditRun = {
       id: runId,
+      flowId: sessionOptions?.flowId,
+      websiteId: sessionOptions?.websiteId,
       targetUrl,
       goal: activeGoal,
       persona,
@@ -848,77 +999,52 @@ export class AuditorCore {
       tierMix
     };
 
+    if (sessionOptions?.persist === false) {
+      await onProgress?.({ type: 'complete', data: auditRunResult });
+      return auditRunResult;
+    }
+
     // -------------------------------------------------------------
     // Persist Run & Findings to Supabase Postgres
     // -------------------------------------------------------------
     try {
-      try {
-        await sql`
-          INSERT INTO runs (id, persona, status, budget, started_at, finished_at, task_success, effort_ratio, tier_mix, target_url, goal_text, payload)
-          VALUES (
-            ${runId}, 
-            ${persona}, 
-            'completed', 
-            ${JSON.stringify({ maxSteps })}, 
-            ${startedAt}, 
-            ${finishedAt}, 
-            ${taskSuccess}, 
-            ${effortRatio}, 
-            ${JSON.stringify(tierMix)},
-            ${targetUrl},
-            ${activeGoal},
-            ${JSON.stringify(auditRunResult)}
-          );
-        `;
-      } catch {
-        await sql`
-          INSERT INTO runs (id, persona, status, budget, started_at, finished_at, task_success, effort_ratio, tier_mix)
-          VALUES (
-            ${runId}, 
-            ${persona}, 
-            'completed', 
-            ${JSON.stringify({ maxSteps })}, 
-            ${startedAt}, 
-            ${finishedAt}, 
-            ${taskSuccess}, 
-            ${effortRatio}, 
-            ${JSON.stringify(tierMix)}
-          );
-        `;
-      }
-
-      // Persist findings to Supabase & Barrier Genome Store with Cross-Site Transfer
-      for (const finding of findings) {
-        try {
-          const genome = this.genomeEncoder.encode(finding, {
-            goal: activeGoal,
-            persona,
-            targetUrl,
-            effortRatio,
-            taskSuccess,
-            maxSteps,
-            stepCount: steps.length
-          });
-          await this.genomeStore.store(genome);
-          const transferHints = await this.genomeStore.findSimilar(genome, 1, 0.75);
-          if (transferHints.length > 0 && !finding.evidence?.crossSiteTransferAdvice) {
-            finding.evidence = {
-              ...finding.evidence,
-              crossSiteTransferAdvice: transferHints[0].remediationAdvice,
-              genomeSimilarity: transferHints[0].similarity,
-              sourceDomain: transferHints[0].domain
-            };
-          }
-        } catch {
-          // Non-blocking genome store
+      // Flush worker progress writes before the completion transaction closes the job.
+      await onProgress?.({ type: 'status', data: { stage: 'persisting' } });
+      await sessionOptions?.checkCancellation?.();
+      await sql.begin(async (tx: any) => {
+        if (sessionOptions?.jobLease) {
+          const lease = sessionOptions.jobLease;
+          const owned = await tx`SELECT id FROM jobs WHERE id = ${lease.id}
+            AND attempts = ${lease.attempt} AND status = 'running' FOR UPDATE`;
+          if (!owned.length) throw new Error('Audit worker lease expired before evidence commit');
         }
 
+        await tx`
+          INSERT INTO runs (id, flow_id, user_id, persona, status, budget, started_at, finished_at, task_success, effort_ratio, tier_mix, target_url, goal_text, payload)
+          VALUES (
+            ${runId}, ${sessionOptions?.flowId || null}, ${sessionOptions?.userId || null},
+            ${persona}, 
+            'completed', 
+            ${sql.json({ maxSteps })}::jsonb,
+            ${startedAt}, 
+            ${finishedAt}, 
+            ${taskSuccess}, 
+            ${effortRatio}, 
+            ${sql.json(tierMix)}::jsonb,
+            ${targetUrl},
+            ${activeGoal},
+            ${sql.json(auditRunResult)}::jsonb
+          );
+        `;
+        await sessionOptions?.afterRunInsert?.();
+      // Experimental cross-site transfer is excluded from private audit persistence.
+      for (const finding of findings) {
         const validFindingId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(finding.id)
           ? finding.id
           : crypto.randomUUID();
         finding.id = validFindingId;
 
-        await sql`
+        await tx`
           INSERT INTO findings (id, run_id, step_id, kind, trust_tier, wcag, severity, severity_lo, severity_hi, evidence, certificate)
           VALUES (
             ${validFindingId},
@@ -930,53 +1056,21 @@ export class AuditorCore {
             ${finding.severityScore},
             ${finding.severityInterval?.[0] ?? finding.severityScore},
             ${finding.severityInterval?.[1] ?? finding.severityScore},
-            ${JSON.stringify(finding.evidence)},
-            ${(finding.certificate || finding.gapCertificate) ? JSON.stringify(finding.certificate || finding.gapCertificate) : null}
+            ${sql.json(finding.evidence)}::jsonb,
+            ${(finding.certificate || finding.gapCertificate) ? sql.json(finding.certificate || finding.gapCertificate) : null}
           );
         `;
 
-        // Persist verified causal certificate into Supabase causal_certificates table
-        if (finding.certificate) {
-          try {
-            const cert = finding.certificate;
-            const certHash = crypto.createHash('sha256').update(JSON.stringify(cert)).digest('hex');
-            const targetSelector = cert.entryNodeId || cert.componentNodeIds?.[0] || 'body';
-            await sql`
-              INSERT INTO causal_certificates (
-                finding_id, sha256_hash, target_url, persona, wcag_rule,
-                intervention_target, intervention_action, ast_patch,
-                original_html, patched_html, verification_status,
-                regressions_count, sandbox_metrics
-              ) VALUES (
-                ${validFindingId},
-                ${certHash},
-                ${targetUrl},
-                ${persona},
-                ${finding.wcagRules[0] || 'WCAG 2.1.2'},
-                ${targetSelector},
-                'Tarjan SCC Trap Cycle Break / Focus Containment',
-                '/* Counterfactual AST Patch generated by BarrierLens */\nelement.addEventListener("keydown", (e) => { if (e.key === "Escape") modal.close(); });',
-                NULL,
-                NULL,
-                'verified',
-                0,
-                ${JSON.stringify(cert)}
-              );
-            `;
-          } catch (certErr: any) {
-            console.warn('[Supabase DB] Causal certificate persistence note:', certErr.message);
-          }
-        }
       }
 
       // Persist steps to Supabase
       for (const step of steps) {
-        await sql`
+        await tx`
           INSERT INTO steps (run_id, idx, action, tier, latency_ms, ok)
           VALUES (
             ${runId},
             ${step.idx},
-            ${JSON.stringify({ key: step.key, action: step.actionType, activeElement: step.activeElementAfter })},
+            ${sql.json({ key: step.key, action: step.actionType, activeElement: step.activeElementAfter })}::jsonb,
             ${step.tier},
             ${step.latencyMs ?? 50},
             true
@@ -984,50 +1078,31 @@ export class AuditorCore {
         `;
       }
 
-      // Log LLM call metrics
-      await sql`
-        INSERT INTO llm_calls (run_id, provider, model, tokens_in, tokens_out, cached, ok)
-        VALUES (
-          ${runId},
-          'Groq / Gemini Cascade',
-          'llama-3.3-70b-versatile + gemini-2.5-flash',
-          ${tierMix.tier2Groq * 280 + tierMix.tier3Gemini * 450},
-          ${(tierMix.tier2Groq + tierMix.tier3Gemini) * 90},
-          false,
-          true
-        );
-      `;
+      // The run, its evidence, and the completion event commit together.
+      if (sessionOptions?.userId && sessionOptions.jobLease) {
+        await tx`INSERT INTO jobs(type,payload,status,run_after)
+          VALUES('dispatch_webhooks',${sql.json({userId:sessionOptions.userId,eventType:'audit.completed',eventData:{runId,targetUrl,goal:activeGoal,persona,findingsCount:findings.length,stepsCount:steps.length}})},'pending',NOW())`;
+        await tx`INSERT INTO audit_run_events(job_id,run_id,user_id,attempt,event_type,data)
+          VALUES(${sessionOptions.jobLease.id},${runId},${sessionOptions.userId},${sessionOptions.jobLease.attempt},
+            'completed',${sql.json({stepsCount:steps.length,findingsCount:findings.length,taskSuccess})}::jsonb)`;
+      }
+      // Persist the final normalized IDs in the same transaction.
+      await tx`UPDATE runs SET payload = ${sql.json(auditRunResult)}::jsonb WHERE id = ${runId}`;
+      if (sessionOptions?.jobLease) {
+        const lease = sessionOptions.jobLease;
+        await tx`UPDATE jobs SET status='completed', locked_at=NULL,
+          payload=jsonb_set(payload,'{result_id}',to_jsonb(${runId}::text))
+          WHERE id=${lease.id} AND attempts=${lease.attempt} AND status='running'`;
+      }
+      });
 
-      console.log(`[Supabase DB] Audit run ${runId}, ${steps.length} steps, and ${findings.length} findings saved to Supabase Postgres.`);
-
-      // Non-blocking Webhook dispatch for completed audit & proven traps
-      try {
-        const dispatcher = new WebhookDispatcher();
-        const hasTrap = findings.some(f => f.kind === 'keyboard_trap');
-        if (hasTrap) {
-          dispatcher.dispatchEvent('trap.detected', {
-            runId,
-            targetUrl,
-            persona,
-            findingsCount: findings.length,
-            criticalFindings: findings.filter(f => f.severity === 'critical')
-          }).catch(() => {});
-        }
-
-        dispatcher.dispatchEvent('audit.completed', {
-          runId,
-          targetUrl,
-          goal: activeGoal,
-          persona,
-          status: 'completed',
-          taskSuccess,
-          effortRatio,
-          findingsCount: findings.length,
-          stepsCount: steps.length
-        }).catch(() => {});
-      } catch {}
     } catch (dbErr: any) {
-      console.warn('[Supabase DB] Could not persist run to Postgres:', dbErr.message);
+      console.error('[AuditorCore] Persistence stage failed:', dbErr?.message || dbErr);
+      onProgress?.({
+        type: 'status',
+        data: { stage: 'persisting', error: 'Audit evidence could not be saved. The run is not complete.' }
+      });
+      throw new Error('Audit evidence could not be saved. The run is not complete.', { cause: dbErr });
     }
 
     onProgress?.({ type: 'complete', data: auditRunResult });

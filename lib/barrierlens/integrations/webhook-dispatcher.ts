@@ -1,5 +1,6 @@
 import { sql } from '../../supabase/db';
 import crypto from 'node:crypto';
+import { parseWebhookUrl, postWebhook } from './webhook-transport';
 
 export type WebhookEventType = 
   | 'audit.completed'
@@ -59,8 +60,12 @@ export class WebhookDispatcher {
   async dispatchEvent(
     eventType: WebhookEventType,
     eventData: Record<string, any>,
-    targetUserId?: string
+    targetUserId?: string,
+    deliveryId?: string,
+    deliveredWebhookIds: ReadonlySet<string> = new Set(),
+    recordSuccess?: (result: WebhookDispatchResult) => Promise<void>,
   ): Promise<WebhookDispatcherSummary> {
+    if (!targetUserId) throw new Error("Webhook delivery requires an owner identity");
     const timestamp = Date.now();
     const isoTimestamp = new Date(timestamp).toISOString();
 
@@ -74,32 +79,23 @@ export class WebhookDispatcher {
     }> = [];
 
     try {
-      if (targetUserId) {
-        matchingHooks = await sql`
-          SELECT id, user_id, url, secret, events
-          FROM webhooks
-          WHERE active = TRUE 
-            AND user_id = ${targetUserId}
-            AND ${eventType} = ANY(events);
-        `;
-      } else {
-        matchingHooks = await sql`
-          SELECT id, user_id, url, secret, events
-          FROM webhooks
-          WHERE active = TRUE 
-            AND ${eventType} = ANY(events);
-        `;
-      }
+      matchingHooks = await sql`
+        SELECT id, user_id, url, secret, events FROM webhooks
+        WHERE active = TRUE AND user_id = ${targetUserId}
+          AND ${eventType} = ANY(events)`;
     } catch (err: any) {
-      console.warn('[Webhook Dispatcher] Neon query note:', err.message);
+      throw new Error('Webhook subscribers could not be loaded');
     }
 
     const results: WebhookDispatchResult[] = [];
+    const previouslyDelivered = matchingHooks.filter(h => deliveredWebhookIds.has(h.id)).length;
 
     // 2. Dispatch to each registered webhook endpoint
     for (const hook of matchingHooks) {
-      const result = await this.deliverWithRetry(hook, eventType, eventData, timestamp);
+      if (deliveredWebhookIds.has(hook.id)) continue;
+      const result = await this.deliverWithRetry(hook, eventType, eventData, timestamp, deliveryId ? `${deliveryId}:${hook.id}` : undefined);
       results.push(result);
+      if (result.success && recordSuccess) await recordSuccess(result);
 
       // 3. Update delivery stats in Neon
       try {
@@ -112,13 +108,13 @@ export class WebhookDispatcher {
       } catch {}
     }
 
-    const successfulDispatches = results.filter(r => r.success).length;
+    const successfulDispatches = results.filter(r => r.success).length + previouslyDelivered;
 
     return {
       event: eventType,
       totalSubscribers: matchingHooks.length,
       successfulDispatches,
-      failedDispatches: results.length - successfulDispatches,
+      failedDispatches: results.filter(r => !r.success).length,
       results
     };
   }
@@ -130,55 +126,28 @@ export class WebhookDispatcher {
     hook: { id: string; url: string; secret: string },
     eventType: WebhookEventType,
     data: Record<string, any>,
-    timestamp: number
+    timestamp: number,
+    deliveryId?: string
   ): Promise<WebhookDispatchResult> {
     const payload = {
-      id: crypto.randomUUID(),
+      id: deliveryId || crypto.randomUUID(),
       event: eventType,
       timestamp,
       data
     };
 
-    const payloadString = JSON.stringify(payload);
-    const signature = `sha256=${crypto.createHmac('sha256', hook.secret || 'default-secret').update(payloadString).digest('hex')}`;
-
-    // Format body based on webhook receiver type
-    let outgoingBody = payloadString;
-    if (hook.url.includes('slack.com') || hook.url.includes('hooks.slack.com')) {
-      outgoingBody = JSON.stringify({
-        text: `🛡️ *BarrierLens Alert:* \`${eventType}\``,
-        blocks: [
-          {
-            type: 'header',
-            text: { type: 'plain_text', text: `🛡️ BarrierLens: ${eventType}` }
-          },
-          {
-            type: 'section',
-            text: {
-              type: 'mrkdwn',
-              text: `*Target URL:* ${data.targetUrl || 'N/A'}\n*Status:* \`${data.status || 'completed'}\`\n*Effort Ratio:* \`${data.effortRatio || 1.0}x\`\n*Findings Count:* *${data.findingsCount || data.totalFindings || 0}*`
-            }
-          }
-        ]
-      });
-    } else if (hook.url.includes('discord.com/api/webhooks')) {
-      outgoingBody = JSON.stringify({
-        username: 'BarrierLens Bot',
-        content: `🛡️ **BarrierLens Event:** \`${eventType}\``,
-        embeds: [
-          {
-            title: `Audit Event: ${eventType}`,
-            color: eventType === 'trap.detected' ? 0xFF3B30 : 0x0071E3,
-            fields: [
-              { name: 'Target URL', value: data.targetUrl || 'N/A', inline: false },
-              { name: 'Findings', value: String(data.findingsCount || data.totalFindings || 0), inline: true },
-              { name: 'Effort Ratio', value: `${data.effortRatio || 1.0}x`, inline: true }
-            ],
-            timestamp: new Date(timestamp).toISOString()
-          }
-        ]
-      });
+    let payloadString = JSON.stringify(payload);
+    try {
+      const url = parseWebhookUrl(hook.url);
+      if (url.hostname === 'hooks.slack.com') {
+        payloadString = JSON.stringify({ text: `BarrierLens ${eventType}: ${String(data.targetUrl || '')}\nFindings: ${String(data.findingsCount ?? 'unknown')}\nDelivery: ${payload.id}` });
+      } else if (url.hostname === 'discord.com' && url.pathname.startsWith('/api/webhooks/')) {
+        payloadString = JSON.stringify({ content: `BarrierLens ${eventType}: ${String(data.targetUrl || '')}\nFindings: ${String(data.findingsCount ?? 'unknown')}\nDelivery: ${payload.id}` });
+      }
+    } catch {
+      // The transport rejects malformed destinations and returns a failed delivery.
     }
+    const signature = `sha256=${crypto.createHmac('sha256', hook.secret).update(payloadString).digest('hex')}`;
 
     let attempts = 0;
     let lastError: string | undefined;
@@ -187,22 +156,14 @@ export class WebhookDispatcher {
     while (attempts < 3) {
       attempts++;
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4500);
-
-        const res = await fetch(hook.url, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
+        const res = await postWebhook(hook.url, payloadString, {
             'Content-Type': 'application/json',
             'User-Agent': 'BarrierLens-Webhook-Dispatcher/2.6.0',
             'X-BarrierLens-Event': eventType,
+            'X-BarrierLens-Delivery': payload.id,
             'X-BarrierLens-Timestamp': String(timestamp),
             'X-BarrierLens-Signature': signature
-          },
-          body: outgoingBody
         });
-        clearTimeout(timeout);
         lastStatus = res.status;
 
         if (res.ok) {

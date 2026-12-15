@@ -1,19 +1,8 @@
 import { NextResponse } from 'next/server';
-import { runGuardedAudit, publicErrorResponse } from '@/lib/barrierlens/security/public-audit';
-
-export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
-
-export async function POST(req: Request) {
-  try {
-    const body = await req.json().catch(() => ({}));
-    const result = await runGuardedAudit(req, body);
-    return NextResponse.json(result);
-  } catch (err: any) {
-    const mapped = publicErrorResponse(err);
-    return NextResponse.json(mapped.body, {
-      status: mapped.status,
-      headers: mapped.status === 429 ? { 'Retry-After': String((mapped.body.retryAfterSec as number) || 60) } : undefined,
-    });
-  }
-}
+const unavailable = () => NextResponse.json({error:'This experimental endpoint is unavailable in the product preview.'},{status:410});
+export const GET = unavailable;
+export const POST = unavailable;
+export const PUT = unavailable;
+export const PATCH = unavailable;
+export const DELETE = unavailable;

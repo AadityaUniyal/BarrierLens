@@ -31,12 +31,12 @@ export class VisualAffordanceEngine {
     screenshotBase64: string,
     candidateLabels?: string[]
   ): Promise<VisualAffordanceResult> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (isOnline) {
       try {
         const response = await fetch(`${this.backendUrl}/api/ml/visual-affordance`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: backendBreaker.getAuthHeaders(),
           body: JSON.stringify({
             screenshot_b64: screenshotBase64,
             accessible_name: accessibleName,
@@ -50,7 +50,7 @@ export class VisualAffordanceEngine {
 
         if (response.ok) {
           const data = await response.json();
-          backendBreaker.markOnline();
+          backendBreaker.markOnline(this.backendUrl);
           return {
             selector,
             accessibleName,
@@ -65,7 +65,7 @@ export class VisualAffordanceEngine {
           };
         }
       } catch {
-        backendBreaker.markOffline();
+        backendBreaker.markOffline(this.backendUrl);
       }
     }
 

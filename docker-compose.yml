@@ -4,9 +4,10 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: always
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     environment:
+      - WORKER_SECRET=${WORKER_SECRET:?Set WORKER_SECRET}
       - PYTHONUNBUFFERED=1
       - DATABASE_URL=${DATABASE_URL}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
@@ -27,6 +28,7 @@ services:
     ports:
       - "3000:3000"
     environment:
+      - WORKER_SECRET=${WORKER_SECRET:?Set WORKER_SECRET}
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
@@ -59,9 +61,11 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: always
-    command: ["node", "scripts/worker.mjs"]
+    command: ["node", "--import", "tsx", "scripts/worker.mjs"]
     environment:
+      - WORKER_SECRET=${WORKER_SECRET:?Set WORKER_SECRET}
       - NODE_ENV=production
+      - APP_URL=http://web:3000
       - PYTHON_BACKEND_URL=http://ml-backend:8000
       - DATABASE_URL=${DATABASE_URL}
       - DIRECT_URL=${DIRECT_URL}

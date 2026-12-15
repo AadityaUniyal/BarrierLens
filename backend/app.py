@@ -13,13 +13,14 @@ Integrates:
 
 import os
 import sys
+import hmac
 import asyncio
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import uvicorn
 
 # Ensure backend directory is in sys.path
@@ -27,7 +28,7 @@ backend_dir = Path(__file__).resolve().parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from core.config import CoreConfig
+from core.config import CoreConfig, validate_target_url
 from inspector.agent import InspectorAgent
 from remedy.replay_verifier import ReplayVerifier
 from arena.metamorphic_fuzzer import MetamorphicFuzzer
@@ -37,6 +38,9 @@ from ml.gpu_inference import GPUInferenceEngine
 from ml.action_ranker import LightGBMActionRanker
 from ml.slm_engine import LocalSLMEngine
 from ml.ocr_engine import VisualTextRecoveryEngine
+
+if not os.getenv("WORKER_SECRET", "").strip():
+    raise RuntimeError("WORKER_SECRET is required to start the backend")
 
 app = FastAPI(
     title="BarrierLens GPU-Accelerated Backend",
@@ -61,10 +65,13 @@ app.add_middleware(
 
 @app.middleware("http")
 async def verify_worker_secret(request: Request, call_next):
-    worker_secret = os.getenv("WORKER_SECRET", "").strip()
-    if worker_secret and request.url.path not in ("/health", "/"):
+    if request.url.path not in ("/health", "/"):
+        worker_secret = os.getenv("WORKER_SECRET", "").strip()
         auth_header = request.headers.get("authorization", "")
-        if auth_header != f"Bearer {worker_secret}":
+        expected = f"Bearer {worker_secret}"
+        if not worker_secret or not hmac.compare_digest(
+            auth_header.encode("utf-8"), expected.encode("utf-8")
+        ):
             from fastapi.responses import JSONResponse
             return JSONResponse({"error": "Unauthorized backend request"}, status_code=401)
     return await call_next(request)
@@ -78,20 +85,35 @@ ocr_engine = VisualTextRecoveryEngine()
 # ----------------- Request Models -----------------
 
 class AuditRunRequest(BaseModel):
-    targetUrl: str = "http://localhost:3000/benchmark"
+    targetUrl: str = Field(..., min_length=1)
     goal: str = "Complete primary interaction flow using only keyboard"
     persona: str = "keyboard"
     maxSteps: int = 8
 
+    @field_validator("targetUrl")
+    @classmethod
+    def _validate_target_url(cls, value: str) -> str:
+        return validate_target_url(value)
+
 class ReplayVerifyRequest(BaseModel):
-    targetUrl: str = "http://localhost:3000/benchmark"
+    targetUrl: str = Field(..., min_length=1)
     findingKind: str = "keyboard_trap"
     patch: str = 'role="dialog" aria-modal="true"'
     traceKeys: List[str] = ["Tab", "Tab", "Tab"]
 
+    @field_validator("targetUrl")
+    @classmethod
+    def _validate_target_url(cls, value: str) -> str:
+        return validate_target_url(value)
+
 class StressRunRequest(BaseModel):
-    targetUrl: str = "http://localhost:3000/benchmark"
+    targetUrl: str = Field(..., min_length=1)
     iterations: int = 5
+
+    @field_validator("targetUrl")
+    @classmethod
+    def _validate_target_url(cls, value: str) -> str:
+        return validate_target_url(value)
 
 class ApiKeyGenerateRequest(BaseModel):
     name: str = "CI/CD Pipeline Runner"
@@ -125,10 +147,22 @@ class ActionRankRequest(BaseModel):
     history: Optional[List[str]] = None
 
 class WebhookDispatchRequest(BaseModel):
-    webhookUrl: str
-    secret: Optional[str] = "barrierlens-default-secret"
+    webhookUrl: str = Field(..., min_length=1)
+    secret: str = Field(..., min_length=1)
     eventType: str = "audit.completed"
     data: Dict[str, Any]
+
+    @field_validator("webhookUrl")
+    @classmethod
+    def _validate_webhook_url(cls, value: str) -> str:
+        return validate_target_url(value)
+
+    @field_validator("secret")
+    @classmethod
+    def _validate_secret(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("Webhook signing secret is required")
+        return value
 
 class SLMReasonRequest(BaseModel):
     goal: str
@@ -344,7 +378,7 @@ async def dispatch_webhook_event(req: WebhookDispatchRequest):
     try:
         res = await WebhookDispatcher.dispatch(
             url=req.webhookUrl,
-            secret=req.secret or "barrierlens-default-secret",
+            secret=req.secret,
             event_type=req.eventType,
             data=req.data
         )

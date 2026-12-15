@@ -1,88 +1,316 @@
-'use client';
+"use client";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { Check, Copy } from "lucide-react";
+import { WebhookSettings } from "@/components/product/WebhookSettings";
 
-import React, { useState } from 'react';
+interface Key {
+  id: string;
+  name: string;
+  key_prefix: string;
+  scopes: string[];
+  rate_limit_per_min: number;
+  created_at: string;
+}
 
-export default function SettingsVaultPage() {
-  const [apiKey, setApiKey] = useState('bl_live_8f7a1c4b92de011933bf4c8996fb9242');
+type ScopeValue = "audits:read" | "audits:write";
+
+export default function Settings() {
+  const [keys, setKeys] = useState<Key[]>([]);
+  const [error, setError] = useState("");
+  const [secret, setSecret] = useState("");
   const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [readScope, setReadScope] = useState(true);
+  const [writeScope, setWriteScope] = useState(true);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const cancelRevokeRef = useRef<HTMLButtonElement>(null);
+  const revokeButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(apiKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/integrations/api-keys", { cache: "no-store" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Unable to load keys");
+      setKeys(Array.isArray(d.keys) ? d.keys : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load keys");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const handleGenerateNew = () => {
-    const newKey = `bl_live_${Math.random().toString(36).substring(2)}${Math.random().toString(36).substring(2)}`;
-    setApiKey(newKey);
-    alert('New scoped API key generated and persisted.');
-  };
+  useEffect(() => {
+    let active = true;
+    fetch("/api/integrations/api-keys", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load keys");
+        if (active) setKeys(Array.isArray(data.keys) ? data.keys : []);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : "Unable to load keys");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (confirmRevokeId) {
+      cancelRevokeRef.current?.focus();
+    }
+  }, [confirmRevokeId]);
+
+  async function copyKey() {
+    if (!secret) return;
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setError("Clipboard access denied. Copy the key manually from the box above.");
+    }
+  }
+
+  async function revokeKey(keyId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await fetch(
+        `/api/integrations/api-keys?id=${encodeURIComponent(keyId)}`,
+        { method: "DELETE" },
+      );
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || "Could not revoke key");
+      }
+      setConfirmRevokeId(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not revoke key");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-8 animate-fadeIn max-w-4xl">
-      {/* Header */}
-      <div className="pb-4 border-b border-avorio/10">
-        <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-smeraldo">
-          [ VAULT SECURITY & GOVERNANCE ]
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-avorio mt-1">
-          API Keys & Team Governance
-        </h1>
-      </div>
-
-      {/* Scoped API Key Card */}
-      <div className="p-6 bg-[#0a0a0a] border border-avorio/15 rounded-2xl space-y-4">
+    <>
+      <div className="page-head">
         <div>
-          <h3 className="text-base font-bold text-avorio font-mono">Scoped CI/CD Pipeline Key</h3>
-          <p className="text-xs text-avorio/60 mt-1 leading-relaxed">
-            Use this token in GitHub Actions, GitLab CI, or Jenkins to trigger automated accessibility traversal runs and synthesize PR repairs.
+          <div className="eyebrow">Access you control</div>
+          <h1>API keys</h1>
+          <p>
+            Create credentials for your integrations. Secret values are shown
+            once.
           </p>
         </div>
+      </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 font-mono text-xs">
+      <form
+        className="panel"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const name = String(new FormData(form).get("name") || "").trim();
+          const selectedScopes: ScopeValue[] = [];
+          if (readScope) selectedScopes.push("audits:read");
+          if (writeScope) selectedScopes.push("audits:write");
+          if (selectedScopes.length === 0) {
+            setError("Select at least one permission scope.");
+            return;
+          }
+          setBusy(true);
+          setError("");
+          setSecret("");
+          setCopied(false);
+          try {
+            const r = await fetch("/api/integrations/api-keys", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name,
+                scopes: selectedScopes,
+              }),
+            });
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.error || "Unable to create key");
+            setSecret(d.key.secretKey);
+            form.reset();
+            setReadScope(true);
+            setWriteScope(true);
+            await load();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Unable to create key");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="field">
+          <label htmlFor="key-name">Key name</label>
           <input
-            type="text"
-            readOnly
-            value={apiKey}
-            className="flex-1 px-4 py-2.5 bg-nero border border-avorio/15 rounded-xl text-avorio selection:bg-avorio/20"
+            id="key-name"
+            name="name"
+            placeholder="Staging CI"
+            required
+            maxLength={80}
+            disabled={busy}
           />
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="px-4 py-2.5 bg-avorio/10 border border-avorio/20 hover:bg-avorio hover:text-nero text-xs font-mono uppercase tracking-wider rounded-xl transition-all"
-          >
-            {copied ? '✓ Copied' : 'Copy Key'}
-          </button>
-          <button
-            type="button"
-            onClick={handleGenerateNew}
-            className="px-4 py-2.5 bg-red-950/30 border border-red-500/30 hover:bg-red-900/40 text-red-300 text-xs font-mono uppercase tracking-wider rounded-xl transition-all"
-          >
-            Roll Key
-          </button>
         </div>
 
-        <div className="text-[10px] font-mono text-avorio/40 flex items-center gap-4 pt-2">
-          <span>SCOPES: audit:run, pr:create, compliance:read</span>
-          <span>·</span>
-          <span>EXPIRY: Never</span>
-        </div>
-      </div>
+        <fieldset className="scope-group">
+          <legend>Permissions</legend>
+          <div className="scope-options">
+            <label className="scope-option">
+              <input
+                type="checkbox"
+                checked={readScope}
+                onChange={(e) => setReadScope(e.target.checked)}
+                disabled={busy}
+              />
+              <span>
+                <span className="mono">audits:read</span> — List runs and read
+                evidence
+              </span>
+            </label>
+            <label className="scope-option">
+              <input
+                type="checkbox"
+                checked={writeScope}
+                onChange={(e) => setWriteScope(e.target.checked)}
+                disabled={busy}
+              />
+              <span>
+                <span className="mono">audits:write</span> — Queue and cancel
+                audits
+              </span>
+            </label>
+          </div>
+        </fieldset>
 
-      {/* Webhook HMAC Signing Secret Card */}
-      <div className="p-6 bg-[#0a0a0a] border border-avorio/15 rounded-2xl space-y-4 font-mono text-xs">
-        <div>
-          <h3 className="text-base font-bold text-avorio">Outbound Webhook HMAC Signer</h3>
-          <p className="text-xs text-avorio/60 mt-1 leading-relaxed">
-            All outbound notifications dispatched to your endpoints are cryptographically signed with HMAC-SHA256 headers.
-          </p>
-        </div>
+        <button
+          type="submit"
+          className="button primary"
+          disabled={busy}
+          aria-busy={busy}
+        >
+          {busy ? "Creating…" : "Create API key"}
+        </button>
+      </form>
 
-        <div className="p-3 bg-nero rounded-xl border border-avorio/10 flex items-center justify-between">
-          <span className="text-avorio/50">WEBHOOK_SECRET:</span>
-          <span className="text-smeraldo font-bold">whsec_99a81fbc021489e...</span>
+      {error && (
+        <div className="error" role="alert">
+          {error}
         </div>
-      </div>
-    </div>
+      )}
+
+      {secret && (
+        <div className="panel" role="region" aria-label="New API key secret">
+          <h2>Save your key securely.</h2>
+          <p>This value will not be shown again after you leave this page.</p>
+          <pre>{secret}</pre>
+          <div className="copy-row">
+            <button type="button" className="button primary" onClick={() => void copyKey()}>
+              {copied ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Copy size={15} aria-hidden="true" />
+              )}
+              <span>{copied ? "Copied" : "Copy key"}</span>
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setSecret("");
+                setCopied(false);
+              }}
+            >
+              I have saved it
+            </button>
+            <span role="status" className="muted" style={{ fontSize: 13 }}>
+              {copied ? "API key copied to clipboard." : ""}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <p role="status">Loading keys…</p>
+      ) : keys.length ? (
+        <div className="run-list">
+          {keys.map((k) => (
+            <div className="run-row" key={k.id}>
+              <div>
+                <h3>{k.name}</h3>
+                <p>
+                  {k.key_prefix}… ·{" "}
+                  {new Date(k.created_at).toLocaleDateString()}
+                </p>
+                <p>
+                  {k.scopes.join(", ")} · {k.rate_limit_per_min} requests per
+                  minute
+                </p>
+                {confirmRevokeId === k.id && (
+                  <div
+                    className="confirm-inline"
+                    role="region"
+                    aria-label={`Confirm revoking ${k.name}`}
+                  >
+                    <p>
+                      Revoke <strong>{k.name}</strong>? Integrations using it
+                      will stop working immediately.
+                    </p>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="button danger small"
+                        disabled={busy}
+                        aria-busy={busy}
+                        onClick={() => void revokeKey(k.id)}
+                      >
+                        {busy ? "Revoking…" : "Confirm revoke"}
+                      </button>
+                      <button
+                        ref={cancelRevokeRef}
+                        type="button"
+                        className="button small"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmRevokeId(null);
+                          revokeButtonRefs.current[k.id]?.focus();
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button
+                ref={(el) => {
+                  revokeButtonRefs.current[k.id] = el;
+                }}
+                type="button"
+                className="button"
+                disabled={busy}
+                aria-expanded={confirmRevokeId === k.id}
+                onClick={() => setConfirmRevokeId(k.id)}
+              >
+                Revoke
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        !error && <p>No active API keys.</p>
+      )}
+
+      <WebhookSettings />
+    </>
   );
 }

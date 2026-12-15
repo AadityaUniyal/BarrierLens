@@ -1,7 +1,8 @@
 /**
  * BarrierLens E2E Test Suite - Harness Configuration
- * 
- * Provides centralized environment variables, URLs, viewports, and timeout settings.
+ *
+ * Provides centralized environment variables, URLs, viewports, and timeout settings
+ * aligned with the current BarrierLens App Router routes and API surface.
  */
 
 export interface ViewportDimensions {
@@ -19,18 +20,17 @@ export interface E2ETimeouts {
 
 export const BASE_URL: string = (
   process.env.E2E_BASE_URL ||
-  process.env.NEXT_PUBLIC_APP_URL ||
-  'http://127.0.0.1:3000'
+  'http://127.0.0.1:3456'
 ).replace(/\/$/, '');
 
 let parsedUrl: URL;
 try {
   parsedUrl = new URL(BASE_URL);
 } catch {
-  parsedUrl = new URL('http://127.0.0.1:3000');
+  parsedUrl = new URL('http://127.0.0.1:3456');
 }
 
-export const SERVER_PORT: number = parsedUrl.port ? parseInt(parsedUrl.port, 10) : 3000;
+export const SERVER_PORT: number = parsedUrl.port ? parseInt(parsedUrl.port, 10) : 3456;
 export const SERVER_HOST: string = parsedUrl.hostname || '127.0.0.1';
 
 export const TIMEOUTS: E2ETimeouts = {
@@ -44,6 +44,8 @@ export const TIMEOUTS: E2ETimeouts = {
 export const VIEWPORTS: Record<string, ViewportDimensions> = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 375, height: 667 },
+  mobile390: { width: 390, height: 844 },
+  mobile320: { width: 320, height: 568 },
   tablet: { width: 768, height: 1024 },
   fourK: { width: 3840, height: 2160 },
   ultrawide: { width: 3440, height: 1440 },
@@ -51,26 +53,58 @@ export const VIEWPORTS: Record<string, ViewportDimensions> = {
 
 export const ROUTES = {
   landing: '/',
-  dashboard: '/?tab=overview',
-  audits: '/?tab=audits',
-  issues: '/?tab=issues',
-  fixes: '/?tab=fixes',
-  arena: '/?tab=arena',
-  genome: '/?tab=genome',
-  websites: '/?tab=websites',
-  settings: '/?tab=settings',
+  login: '/login',
+  dashboard: '/dashboard',
+  studio: '/dashboard/studio',
+  targets: '/dashboard/targets',
+  issues: '/dashboard/issues',
+  compliance: '/dashboard/compliance',
+  fixes: '/dashboard/fixes',
+  settings: '/dashboard/settings',
   api: {
-    status: '/api/aws/status',
-    bedrock: '/api/aws/bedrock',
-    audit: '/api/audit',
+    health: '/api/health',
+    auditEnqueue: '/api/audit/enqueue',
+    auditStatus: (id: string) => `/api/audit/status/${id}`,
+    auditEvents: (id: string) => `/api/audit/events/${id}`,
+    auditCancel: '/api/audit/cancel',
+    auditById: (id: string) => `/api/audit/${id}`,
     auditExport: (id: string) => `/api/audit/${id}/export`,
-    analyticsTrends: '/api/analytics/trends',
-    apiKeys: '/api/vault/keys',
-    webhooks: '/api/vault/webhooks',
+    runsList: '/api/runs/list',
+    runById: (id: string) => `/api/runs/${id}`,
+    websites: '/api/websites',
+    websiteById: (id: string) => `/api/websites/${id}`,
+    findingsTriage: '/api/findings/triage',
+    apiKeys: '/api/integrations/api-keys',
+    webhooks: '/api/integrations/webhooks',
     authSession: '/api/auth/get-session',
+    authSignUpEmail: '/api/auth/sign-up/email',
+    authSignInEmail: '/api/auth/sign-in/email',
     authSignOut: '/api/auth/sign-out',
   },
 } as const;
+
+export const DISABLED_EXPERIMENTAL_ROUTES: readonly string[] = [
+  '/api/adversarial/run',
+  '/api/analytics/trends',
+  '/api/audit/run',
+  '/api/audit/stream',
+  '/api/audit/swarm',
+  '/api/aws/status',
+  '/api/badge/self-audit',
+  '/api/compliance/poa-ledger',
+  '/api/crawler/discover',
+  '/api/genome',
+  '/api/integrations/github',
+  '/api/integrations/github/pr',
+  '/api/journeys',
+  '/api/reasoner',
+  '/api/repair/patch',
+  '/api/repair/verify',
+  '/api/setup-schema',
+  '/api/status',
+  '/api/strands',
+  '/api/worker/tick',
+];
 
 /**
  * Resolves a relative path to a fully qualified URL using BASE_URL.
@@ -90,6 +124,7 @@ export const E2E_CONFIG = {
   timeouts: TIMEOUTS,
   viewports: VIEWPORTS,
   routes: ROUTES,
+  disabledExperimentalRoutes: DISABLED_EXPERIMENTAL_ROUTES,
   resolveUrl,
 };
 

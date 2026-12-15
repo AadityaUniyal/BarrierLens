@@ -10,13 +10,10 @@ const isValidUrl =
   !databaseUrl.includes('[YOUR-PASSWORD]') &&
   (databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://'));
 
-// Safe mock pool for build time when no DB URL is configured
-const dummyPool: any = {
-  connect: async () => ({
-    query: async () => ({ rows: [], rowCount: 0 }),
-    release: () => {},
-  }),
-  query: async () => ({ rows: [], rowCount: 0 }),
+// Build-time placeholder. Runtime auth requests must report missing storage.
+const unavailablePool: any = {
+  connect: async () => { throw new Error('Authentication database is not configured'); },
+  query: async () => { throw new Error('Authentication database is not configured'); },
   on: () => {},
   end: async () => {},
 };
@@ -24,7 +21,7 @@ const dummyPool: any = {
 /**
  * Adapts `postgres` (postgres.js) into a pg-Pool compatible interface for BetterAuth's Kysely PostgresDialect.
  */
-function createPostgresPool(url: string): any {
+export function createPostgresPool(url: string): any {
   const client = postgres(url, {
     ssl: 'require',
     max: 10,
@@ -42,10 +39,16 @@ function createPostgresPool(url: string): any {
   };
 
   return {
-    connect: async () => ({
-      query: runQuery,
-      release: () => {},
-    }),
+    connect: async () => {
+      const connection = await client.reserve();
+      return {
+        query: async (text: string, params?: any[]) => {
+          const rows = await connection.unsafe(text, params || []);
+          return { rows: Array.from(rows), rowCount: rows.count ?? rows.length };
+        },
+        release: () => connection.release(),
+      };
+    },
     query: runQuery,
     on: () => {},
     end: async () => {
@@ -54,13 +57,13 @@ function createPostgresPool(url: string): any {
   };
 }
 
-const dbPool = isValidUrl ? createPostgresPool(databaseUrl) : dummyPool;
+const dbPool = isValidUrl ? createPostgresPool(databaseUrl) : unavailablePool;
 
 const isProduction = process.env.NODE_ENV === 'production';
-const authSecret = process.env.BETTER_AUTH_SECRET;
+const authSecret = process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET;
 
-if (isProduction && !authSecret) {
-  console.warn('[Security Warning] BETTER_AUTH_SECRET is not configured in production environment.');
+if (isProduction && (!authSecret || authSecret.length < 32)) {
+  throw new Error('A production authentication secret of at least 32 characters is required');
 }
 
 // Build social providers dynamically based only on genuine configuration
@@ -84,6 +87,9 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
   secret: authSecret || 'dev_secret_only_local_fallback_min_32_characters_long',
   database: dbPool,
+  advanced: {
+    database: { validateSchema: process.env.NEXT_PHASE !== 'phase-production-build' },
+  },
   emailAndPassword: {
     enabled: true,
   },

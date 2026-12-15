@@ -1,6 +1,7 @@
+import { getAuthenticatedContext, unauthorizedResponse } from '@/lib/barrierlens/security/auth-guard';
 import { NextResponse } from 'next/server';
+import { enqueueAudit } from '@/lib/barrierlens/worker/enqueue';
 import { sql } from '@/lib/supabase/db';
-import { assertAuditQuota, clientIp } from '@/lib/barrierlens/security/rate-limit';
 import {
   assertGoal,
   clampPublicMaxSteps,
@@ -13,35 +14,33 @@ import { PersonaType } from '@/lib/barrierlens/types';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  const authCtx = await getAuthenticatedContext(req);
+  if (authCtx instanceof Response) return authCtx;
+  if (!authCtx || authCtx.method === 'worker') return unauthorizedResponse();
   try {
-    const ip = clientIp(req);
-    assertAuditQuota(ip);
 
     const body = await req.json().catch(() => ({}));
     const origin = requestOriginFrom(req);
     const targetUrl = await resolvePublicTargetUrl(body.targetUrl, origin);
     const goal = assertGoal(body.goal);
+    let websiteId: string | undefined;
+    if (body.websiteId !== undefined) {
+      if (typeof body.websiteId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.websiteId))
+        return NextResponse.json({ error: 'Valid saved target ID required' }, { status: 400 });
+      const sites = await sql`SELECT origin FROM websites WHERE id=${body.websiteId} AND user_id=${authCtx.userId} LIMIT 1`;
+      if (!sites.length) return NextResponse.json({ error: 'Saved target not found' }, { status: 404 });
+      if (new URL(targetUrl).origin !== sites[0].origin)
+        return NextResponse.json({ error: 'Audit URL must use the selected target origin' }, { status: 400 });
+      websiteId = body.websiteId;
+    }
     const persona: PersonaType = body.persona || 'keyboard';
     const maxSteps = clampPublicMaxSteps(body.maxSteps);
 
     const runId = crypto.randomUUID();
 
-    // 1. Enqueue job into Postgres SKIP LOCKED jobs table
-    const sessionHeaders = body.sessionHeaders || undefined;
-    const sessionCookies = body.sessionCookies || undefined;
-
-    const result = await sql`
-      INSERT INTO jobs (type, payload, status, run_after)
-      VALUES (
-        'audit_run',
-        ${JSON.stringify({ targetUrl, goal, persona, maxSteps, runId, sessionHeaders, sessionCookies })}::jsonb,
-        'pending',
-        NOW()
-      )
-      RETURNING id, status, created_at;
-    `;
-
-    const job = result[0];
+    if (persona !== 'keyboard') return NextResponse.json({ error: 'Only keyboard audits are currently supported' }, { status: 400 });
+    if (body.sessionHeaders || body.sessionCookies) return NextResponse.json({ error: 'Authenticated target sessions are not supported yet' }, { status: 400 });
+    const job = await enqueueAudit(authCtx.userId, { targetUrl, goal, persona, maxSteps, runId, websiteId });
 
     return NextResponse.json({
       jobId: job.id,
@@ -51,6 +50,7 @@ export async function POST(req: Request) {
       goal,
       persona,
       maxSteps,
+      websiteId: websiteId || null,
       pollUrl: `/api/audit/status/${job.id}`,
     });
   } catch (err: any) {

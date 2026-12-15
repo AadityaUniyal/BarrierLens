@@ -18,7 +18,12 @@ backend_dir = Path(__file__).resolve().parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from core.config import CoreConfig
+# Set test defaults before importing backend app (app.py fails closed if WORKER_SECRET is unset)
+os.environ.setdefault("USE_TF", "0")
+os.environ.setdefault("USE_TORCH", "1")
+os.environ.setdefault("WORKER_SECRET", "test-worker-secret-m3")
+
+from core.config import CoreConfig, validate_target_url
 from core.strands_coordinator import StrandsCoordinator
 from inspector.focus_graph import TarjanFocusGraph
 from inspector.reading_order import ReadingOrderAnalyzer
@@ -28,6 +33,14 @@ from genome.vectorizer import GenomeVectorizer
 from arena.metamorphic_fuzzer import MetamorphicFuzzer
 from vault.api_keys import ApiKeyManager
 from vault.webhooks import WebhookSigner
+
+# Ensure WORKER_SECRET is non-empty even if .env.local had an empty value
+if not os.environ.get("WORKER_SECRET", "").strip():
+    os.environ["WORKER_SECRET"] = "test-worker-secret-m3"
+
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from app import app as fastapi_app, AuditRunRequest, WebhookDispatchRequest
 
 def test_suite():
     print("=================================================================")
@@ -139,8 +152,101 @@ def test_suite():
     assert sig.startswith("sha256=")
     print("   [OK] Vault generated scoped API key and verified HMAC-SHA256 signature!")
 
+    # 8. Test FastAPI WORKER_SECRET Authentication Middleware
+    print("\nTEST 8: FastAPI WORKER_SECRET Authentication Middleware...")
+    active_secret = os.environ["WORKER_SECRET"].strip()
+    client = TestClient(fastapi_app)
+
+    health_res = client.get("/health")
+    assert health_res.status_code == 200, f"Expected /health 200 without auth, got {health_res.status_code}"
+
+    unauth_res = client.post("/api/ml/label-quality", json={"role": "button", "name": "Submit"})
+    assert unauth_res.status_code == 401, f"Expected 401 without Authorization header, got {unauth_res.status_code}"
+
+    wrong_res = client.post(
+        "/api/ml/label-quality",
+        json={"role": "button", "name": "Submit"},
+        headers={"Authorization": "Bearer wrong-secret-value"},
+    )
+    assert wrong_res.status_code == 401, f"Expected 401 with wrong secret, got {wrong_res.status_code}"
+
+    auth_res = client.post(
+        "/api/ml/label-quality",
+        json={"role": "button", "name": "Submit Order"},
+        headers={"Authorization": f"Bearer {active_secret}"},
+    )
+    assert auth_res.status_code == 200, f"Expected 200 with valid WORKER_SECRET, got {auth_res.status_code}: {auth_res.text}"
+    assert "isAdequate" in auth_res.json()
+    print("   [OK] verify_worker_secret keeps /health open and enforces Bearer WORKER_SECRET!")
+
+    # 9. Test SSRF validate_target_url & Request Model Validators
+    print("\nTEST 9: SSRF Target URL Policy (validate_target_url)...")
+    env_backup = {
+        k: os.environ.get(k)
+        for k in ("ALLOW_PRIVATE_TARGETS", "NODE_ENV", "ENVIRONMENT")
+    }
+    try:
+        os.environ["ALLOW_PRIVATE_TARGETS"] = "false"
+        os.environ["NODE_ENV"] = "test"
+        os.environ["ENVIRONMENT"] = "test"
+
+        blocked_urls = [
+            "http://127.0.0.1:3000/benchmark",
+            "http://localhost:3000",
+            "http://[::1]:3000",
+            "http://10.0.0.1/admin",
+            "http://192.168.1.10/status",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "https://user:pass@example.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "//127.0.0.1/path",
+        ]
+        for bad in blocked_urls:
+            try:
+                validate_target_url(bad)
+                raise AssertionError(f"Expected validate_target_url to reject {bad}")
+            except ValueError:
+                pass
+
+        # Verify Pydantic request models enforce validate_target_url and non-empty secret
+        for model_cls, kwargs in (
+            (AuditRunRequest, {"targetUrl": "http://127.0.0.1:3000"}),
+            (WebhookDispatchRequest, {"webhookUrl": "http://169.254.169.254/hook", "secret": "whsec_test", "data": {}}),
+            (WebhookDispatchRequest, {"webhookUrl": "https://8.8.8.8/hook", "secret": "   ", "data": {}}),
+        ):
+            try:
+                model_cls(**kwargs)
+                raise AssertionError(f"Expected {model_cls.__name__} to reject {kwargs}")
+            except ValidationError:
+                pass
+
+        # Public IP literal allowed without DNS dependency
+        assert validate_target_url("https://8.8.8.8/health") == "https://8.8.8.8/health"
+
+        # Non-production opt-in allows private targets
+        os.environ["ALLOW_PRIVATE_TARGETS"] = "true"
+        assert validate_target_url("http://127.0.0.1:3000/test") == "http://127.0.0.1:3000/test"
+
+        # Production fail-closed overrides ALLOW_PRIVATE_TARGETS=true
+        os.environ["NODE_ENV"] = "production"
+        try:
+            validate_target_url("http://127.0.0.1:3000/test")
+            raise AssertionError("Expected production mode to block private targets even with ALLOW_PRIVATE_TARGETS=true")
+        except ValueError:
+            pass
+    finally:
+        for k, prev in env_backup.items():
+            if prev is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = prev
+
+    print("   [OK] SSRF validate_target_url blocks loopback/private/metadata/credentials and production overrides!")
+
     print("\n=================================================================")
-    print("   ALL 7/7 MODULAR BACKEND PACKAGES VERIFIED SUCCESSFULLY!       ")
+    print("   ALL 9/9 MODULAR BACKEND PACKAGES VERIFIED SUCCESSFULLY!       ")
     print("=================================================================\n")
 
 if __name__ == "__main__":

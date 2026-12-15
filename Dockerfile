@@ -58,16 +58,19 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
 # Install Playwright browser binary
-RUN npx playwright install chromium
+COPY --from=deps /app/node_modules ./node_modules
+RUN npx --no-install playwright install chromium
 
 # Copy build artifacts
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/lib ./lib
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["node", "server.js"]

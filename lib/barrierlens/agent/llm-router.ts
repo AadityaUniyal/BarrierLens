@@ -243,7 +243,7 @@ Output format:
     history: string[],
     reflexionHint?: string
   ): Promise<LLMDecision | null> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (!isOnline) {
       return null;
     }
@@ -251,7 +251,7 @@ Output format:
     try {
       const res = await fetch(`${this.backendUrl}/api/ml/slm-reason`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: backendBreaker.getAuthHeaders(),
         body: JSON.stringify({
           goal,
           persona,
@@ -265,7 +265,7 @@ Output format:
 
       if (!res.ok) return null;
       const data = await res.json();
-      backendBreaker.markOnline();
+      backendBreaker.markOnline(this.backendUrl);
       return {
         thought: data.thought || 'Local GPU SLM reasoning step',
         action: data.action || 'press_key',
@@ -276,7 +276,7 @@ Output format:
         engine: 'qwen2.5_coder_gpu'
       };
     } catch {
-      backendBreaker.markOffline();
+      backendBreaker.markOffline(this.backendUrl);
       return null;
     }
   }
@@ -290,7 +290,7 @@ Output format:
     targetSnippet: string = '',
     proofExplanation: string = ''
   ): Promise<string | null> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (!isOnline) {
       return null;
     }
@@ -298,7 +298,7 @@ Output format:
     try {
       const res = await fetch(`${this.backendUrl}/api/ml/slm-remediate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: backendBreaker.getAuthHeaders(),
         body: JSON.stringify({
           defectKind,
           targetSelector,
@@ -310,10 +310,10 @@ Output format:
 
       if (!res.ok) return null;
       const data = await res.json();
-      backendBreaker.markOnline();
+      backendBreaker.markOnline(this.backendUrl);
       return data.patchedCode || null;
     } catch {
-      backendBreaker.markOffline();
+      backendBreaker.markOffline(this.backendUrl);
       return null;
     }
   }

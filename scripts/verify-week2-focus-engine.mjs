@@ -20,7 +20,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Transparently ensure execution under tsx loader when invoked directly with `node`
-if (!process.env.RUNNING_UNDER_TSX) {
+const isTsxLoaded =
+  Boolean(process.env.RUNNING_UNDER_TSX) ||
+  process.execArgv.some((arg) => arg.toLowerCase().includes('tsx'));
+if (!isTsxLoaded) {
   const result = spawnSync('npx', ['tsx', __filename, ...process.argv.slice(2)], {
     stdio: 'inherit',
     env: { ...process.env, RUNNING_UNDER_TSX: '1' },

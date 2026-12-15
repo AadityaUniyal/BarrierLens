@@ -45,7 +45,7 @@ export class ActionRanker {
     currentFocusSelector: string,
     history: string[] = []
   ): Promise<ActionRankScore> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (!isOnline) {
       return this.rankNextAction(goal, nodes, currentFocusSelector, history);
     }
@@ -53,7 +53,7 @@ export class ActionRanker {
     try {
       const response = await fetch(`${this.backendUrl}/api/ml/rank-action`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: backendBreaker.getAuthHeaders(),
         body: JSON.stringify({
           goal,
           nodes,
@@ -65,7 +65,7 @@ export class ActionRanker {
 
       if (response.ok) {
         const data = await response.json();
-        backendBreaker.markOnline();
+        backendBreaker.markOnline(this.backendUrl);
         return {
           bestNode: data.bestNode,
           recommendedAction: data.recommendedAction,
@@ -77,7 +77,7 @@ export class ActionRanker {
         };
       }
     } catch {
-      backendBreaker.markOffline();
+      backendBreaker.markOffline(this.backendUrl);
     }
 
     return this.rankNextAction(goal, nodes, currentFocusSelector, history);

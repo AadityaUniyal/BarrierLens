@@ -13,9 +13,10 @@ export class BackendCircuitBreaker {
   private lastChecked: number = 0;
   private ttlMs: number = 20_000; // 20s health cache TTL
   private isProbing: boolean = false;
+  private urlStates = new Map<string, { isOnline: boolean; lastChecked: number; isProbing: boolean }>();
 
   private constructor() {
-    this.backendUrl = process.env.PYTHON_BACKEND_URL || 'http://127.0.0.1:8000';
+    this.backendUrl = (process.env.PYTHON_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
   }
 
   static getInstance(): BackendCircuitBreaker {
@@ -25,56 +26,108 @@ export class BackendCircuitBreaker {
     return BackendCircuitBreaker.instance;
   }
 
+  private resolveBaseUrl(baseUrl?: string): string {
+    const candidate = baseUrl || process.env.PYTHON_BACKEND_URL || this.backendUrl;
+    return candidate.replace(/\/+$/, '');
+  }
+
+  private getState(baseUrl?: string) {
+    const resolved = this.resolveBaseUrl(baseUrl);
+    let state = this.urlStates.get(resolved);
+    if (!state) {
+      if (this.urlStates.size >= 64) {
+        const oldestKey = this.urlStates.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.urlStates.delete(oldestKey);
+        }
+      }
+      state = { isOnline: false, lastChecked: 0, isProbing: false };
+      this.urlStates.set(resolved, state);
+    }
+    return { resolved, state };
+  }
+
   getUrl(): string {
-    return this.backendUrl;
+    return this.resolveBaseUrl();
+  }
+
+  getAuthHeaders(): Record<string, string> {
+    const secret = process.env.WORKER_SECRET?.trim();
+    return {
+      'Content-Type': 'application/json',
+      ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+    };
   }
 
   /**
    * Fast non-blocking check whether Python backend is reachable.
    * If cache is fresh, returns immediately (0ms).
    */
-  async checkAvailability(): Promise<boolean> {
+  async checkAvailability(baseUrl?: string): Promise<boolean> {
+    const { resolved, state } = this.getState(baseUrl);
+    const isDefault = resolved === this.resolveBaseUrl();
     const now = Date.now();
-    if (now - this.lastChecked < this.ttlMs) {
-      return this.isOnline;
+
+    if (now - state.lastChecked < this.ttlMs) {
+      return state.isOnline;
     }
 
-    if (this.isProbing) {
-      return this.isOnline;
+    if (state.isProbing || (isDefault && this.isProbing)) {
+      return state.isOnline;
     }
 
-    this.isProbing = true;
+    state.isProbing = true;
+    if (isDefault) this.isProbing = true;
     try {
-      const res = await fetch(`${this.backendUrl}/health`, {
+      const res = await fetch(`${resolved}/health`, {
         signal: AbortSignal.timeout(300), // Fast 300ms probe
       });
-      this.isOnline = res.ok;
+      state.isOnline = res.ok;
     } catch {
-      this.isOnline = false;
+      state.isOnline = false;
     } finally {
-      this.lastChecked = Date.now();
-      this.isProbing = false;
+      const checkedAt = Date.now();
+      state.lastChecked = checkedAt;
+      state.isProbing = false;
+      if (isDefault) {
+        this.isOnline = state.isOnline;
+        this.lastChecked = checkedAt;
+        this.isProbing = false;
+      }
     }
 
-    return this.isOnline;
+    return state.isOnline;
   }
 
   /**
    * Synchronous check of the last known state.
    */
-  isKnownOnline(): boolean {
+  isKnownOnline(baseUrl?: string): boolean {
+    const { state } = this.getState(baseUrl);
     const now = Date.now();
-    return this.isOnline && (now - this.lastChecked < this.ttlMs);
+    return state.isOnline && (now - state.lastChecked < this.ttlMs);
   }
 
-  markOffline(): void {
-    this.isOnline = false;
-    this.lastChecked = Date.now();
+  markOffline(baseUrl?: string): void {
+    const { resolved, state } = this.getState(baseUrl);
+    const now = Date.now();
+    state.isOnline = false;
+    state.lastChecked = now;
+    if (resolved === this.resolveBaseUrl()) {
+      this.isOnline = false;
+      this.lastChecked = now;
+    }
   }
 
-  markOnline(): void {
-    this.isOnline = true;
-    this.lastChecked = Date.now();
+  markOnline(baseUrl?: string): void {
+    const { resolved, state } = this.getState(baseUrl);
+    const now = Date.now();
+    state.isOnline = true;
+    state.lastChecked = now;
+    if (resolved === this.resolveBaseUrl()) {
+      this.isOnline = true;
+      this.lastChecked = now;
+    }
   }
 
   /**
@@ -86,15 +139,30 @@ export class BackendCircuitBreaker {
     fallback: () => T | Promise<T>,
     timeoutMs: number = 3000
   ): Promise<T> {
-    const available = await this.checkAvailability();
+    let baseUrl = this.getUrl();
+    if (endpoint.startsWith('http')) {
+      try {
+        baseUrl = new URL(endpoint).origin;
+      } catch {
+        return fallback();
+      }
+    }
+
+    const available = await this.checkAvailability(baseUrl);
     if (!available) {
       return fallback();
     }
 
     try {
-      const url = endpoint.startsWith('http') ? endpoint : `${this.backendUrl}${endpoint}`;
+      const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint}`;
+      const headers = new Headers(this.getAuthHeaders());
+      if (init.headers) {
+        new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+      }
+
       const res = await fetch(url, {
         ...init,
+        headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
 
@@ -102,10 +170,10 @@ export class BackendCircuitBreaker {
         return fallback();
       }
 
-      this.markOnline();
+      this.markOnline(baseUrl);
       return (await res.json()) as T;
     } catch {
-      this.markOffline();
+      this.markOffline(baseUrl);
       return fallback();
     }
   }

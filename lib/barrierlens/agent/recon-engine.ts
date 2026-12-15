@@ -102,12 +102,12 @@ export class AutonomousReconEngine {
     const landmarks = await this.inspectPageLandmarks(page);
 
     // 1. Try Local GPU SLM if Python backend is known online
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (isOnline) {
       try {
         const slmRes = await fetch(`${this.backendUrl}/api/ml/slm-reason`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: backendBreaker.getAuthHeaders(),
           body: JSON.stringify({
             goal: `Analyze page titled "${landmarks.title}" (${landmarks.pageGenre}) with headings: ${landmarks.headings.slice(0, 3).join(', ')} and CTAs: ${landmarks.ctaButtons.slice(0, 3).join(', ')}. Deduce primary, secondary, and edge-case accessibility exploration goals.`,
             persona: 'keyboard',
@@ -122,7 +122,7 @@ export class AutonomousReconEngine {
           const data = await slmRes.json();
           if (data.thought && data.thought.length > 10) {
             const generatedGoal = data.thought.replace(/^Reasoning:\s*/i, '');
-            backendBreaker.markOnline();
+            backendBreaker.markOnline(this.backendUrl);
             return {
               primaryGoal: generatedGoal,
               secondaryGoal: `Navigate ${landmarks.primaryNavLinks[0] || 'primary navigation'} and verify reading order concordance`,
@@ -134,7 +134,7 @@ export class AutonomousReconEngine {
           }
         }
       } catch {
-        backendBreaker.markOffline();
+        backendBreaker.markOffline(this.backendUrl);
       }
     }
 

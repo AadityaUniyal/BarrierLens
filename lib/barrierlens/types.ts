@@ -292,6 +292,7 @@ export interface ActionStep {
   latencyMs?: number;
   screenshot?: string;
   reasoning?: string;
+  observationInterrupted?: boolean;
 }
 
 export interface BarrierFinding {
@@ -327,6 +328,8 @@ export interface BarrierFinding {
 
 export interface AuditRun {
   id: string;
+  flowId?: string;
+  websiteId?: string;
   targetUrl: string;
   goal: string;
   persona: PersonaType;
@@ -334,7 +337,7 @@ export interface AuditRun {
   startedAt: string;
   finishedAt?: string;
   taskSuccess: boolean;
-  effortRatio: number; // (Constrained steps / Unconstrained steps)
+  effortRatio: number | null; // Only present when a comparable baseline was measured.
   steps: ActionStep[];
   findings: BarrierFinding[];
   kendallTau?: KendallTauMetric;

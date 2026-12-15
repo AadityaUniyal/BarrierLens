@@ -15,6 +15,7 @@ import { GenomeStore } from '../genome/genome-store';
 import { extractCDPAXTree } from '../cdp/cdp-ax-extractor';
 import { FocusGraphEngine } from '../engines/focus-graph';
 import { supabaseServices } from '../../supabase/services';
+import { resolvePublicTargetUrl } from '../security/target-policy';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +42,7 @@ export interface StrandsAuditStep {
   agent: string;
   action: string;
   status: 'pending' | 'active' | 'completed' | 'failed';
+  fallback?: boolean;
   tokensUsed: number;
   costEstimateUsd: number;
   outputSummary?: string;
@@ -50,6 +52,7 @@ export interface StrandsAuditStep {
 export interface StrandsAuditResult {
   traceId: string;
   targetUrl: string;
+  fallbackUsed?: boolean;
   totalTokens: number;
   totalCostUsd: number;
   budgetRemainingUsd: number;
@@ -66,6 +69,8 @@ export interface StrandsAuditResult {
     patch: string;
     wcagRule: string;
     explanation: string;
+    verificationStatus: 'verified' | 'unverified';
+    fallback?: boolean;
   };
 }
 
@@ -102,10 +107,15 @@ export class StrandsAgentMesh {
   /**
    * Invoke Amazon Bedrock Nova (Micro for planning, Pro for causal repair)
    */
-  async invokeBedrock(modelId: string, prompt: string, maxTokens = 300): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+  async invokeBedrock(
+    modelId: string,
+    prompt: string,
+    maxTokens = 300
+  ): Promise<{ text: string; inputTokens: number; outputTokens: number; fallback: boolean; error?: string }> {
     try {
       const payload = {
         messages: [{ role: 'user', content: [{ text: prompt }] }],
+        inferenceConfig: { maxTokens },
       };
 
       const cmd = new InvokeModelCommand({
@@ -126,14 +136,17 @@ export class StrandsAgentMesh {
       // Record in Sentinel
       this.sentinel.recordUsage(modelId, inputTokens, outputTokens);
 
-      return { text, inputTokens, outputTokens };
+      return { text, inputTokens, outputTokens, fallback: false };
     } catch (err: any) {
-      console.warn(`[Bedrock Warning] ${modelId} failed:`, err.message);
-      // Fallback response for offline or restricted mode
+      const errMsg = err?.message || 'Bedrock invocation failed';
+      console.warn(`[Bedrock Warning] ${modelId} failed:`, errMsg);
+      // Explicit fallback response for offline or restricted mode (never marked verified)
       return {
         text: `Minimal accessibility intervention for WCAG compliance. Add tabindex="-1" and aria-modal="true" to release trap boundaries.`,
-        inputTokens: 50,
-        outputTokens: 30,
+        inputTokens: 0,
+        outputTokens: 0,
+        fallback: true,
+        error: errMsg,
       };
     }
   }
@@ -142,6 +155,10 @@ export class StrandsAgentMesh {
    * Execute an end-to-end multi-agent audit using AWS Strands SDK with REAL Playwright & Bedrock
    */
   async runAudit(targetUrl: string): Promise<StrandsAuditResult> {
+    const validatedUrl = await resolvePublicTargetUrl(
+      targetUrl,
+      process.env.APP_PUBLIC_ORIGIN || 'http://localhost:3000'
+    );
     const traceId = 'strands-' + crypto.randomUUID();
     const steps: StrandsAuditStep[] = [];
     let totalTokens = 0;
@@ -163,35 +180,67 @@ export class StrandsAgentMesh {
     let causalExplanation = '';
 
     try {
-      console.log(`[Strands Mesh] Starting audit on ${targetUrl} (Trace: ${traceId})`);
+      console.log(`[Strands Mesh] Starting audit on ${validatedUrl} (Trace: ${traceId})`);
       // =========================================================================
       // STEP 1: Strands Navigator Agent (Real Playwright Navigation & CDP AXTree)
       // =========================================================================
       browser = await BrowserProvider.getBrowser({ headless: true });
 
       const context = await browser.newContext({
+        serviceWorkers: 'block',
         viewport: { width: 1280, height: 800 },
         userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) BarrierLens-Strands-Agent/1.0',
       });
 
-      // Egress Firewall: Block AWS Instance Metadata Service (IMDS)
-      await context.route('**', (route) => {
-        const url = route.request().url();
-        if (url.includes('169.254.169.254') || url.includes('metadata.google.internal')) {
-          return route.abort();
+      const targetOrigin = new URL(validatedUrl).origin;
+      const validatedHostCache = new Map<string, Promise<boolean>>();
+      const MAX_VALIDATED_HOSTS = 500;
+
+      // Egress Firewall: Validate all requests against SSRF / private-network target policy
+      await context.route('**/*', async (route) => {
+        try {
+          const reqUrl = route.request().url();
+          if (!reqUrl || reqUrl.startsWith('//') || reqUrl.includes('\\') || /[\u0000-\u001f\u007f]/.test(reqUrl)) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+          const parsed = new URL(reqUrl);
+          if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+          const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+          if (!hostname) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+          let hostAllowed = validatedHostCache.get(hostname);
+          if (!hostAllowed) {
+            if (validatedHostCache.size >= MAX_VALIDATED_HOSTS) {
+              const oldest = validatedHostCache.keys().next().value;
+              if (oldest !== undefined) validatedHostCache.delete(oldest);
+            }
+            hostAllowed = resolvePublicTargetUrl(parsed.origin, targetOrigin).then(
+              () => true,
+              () => false
+            );
+            validatedHostCache.set(hostname, hostAllowed);
+          }
+          if (await hostAllowed) {
+            await route.continue();
+          } else {
+            await route.abort('blockedbyclient');
+          }
+        } catch {
+          await route.abort('blockedbyclient');
         }
-        return route.continue();
       });
 
       page = await context.newPage();
 
-      // Navigate to target URL (handles http, https, data: URLs)
-      console.log(`[Strands Mesh] Navigating to ${targetUrl}...`);
-      if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://') || targetUrl.startsWith('data:')) {
-        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-      } else {
-        await page.goto(`https://${targetUrl}`, { waitUntil: 'domcontentloaded', timeout: 15000 });
-      }
+      // Navigate to validated target URL
+      console.log(`[Strands Mesh] Navigating to ${validatedUrl}...`);
+      await page.goto(validatedUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
       pageTitle = (await page.title()) || 'Untitled Web Application';
       console.log(`[Strands Mesh] Page loaded: "${pageTitle}"`);
@@ -229,11 +278,14 @@ export class StrandsAgentMesh {
 
       const step1: StrandsAuditStep = {
         agent: 'Strands Navigator Persona',
-        action: `Navigated to ${targetUrl} via sandboxed Chromium CDP`,
+        action: `Navigated to ${validatedUrl} via sandboxed Chromium CDP`,
         status: 'completed',
+        fallback: navBedrock.fallback,
         tokensUsed: navBedrock.inputTokens + navBedrock.outputTokens,
         costEstimateUsd: (navBedrock.inputTokens + navBedrock.outputTokens) * 0.000035 / 1000,
-        outputSummary: `Indexed ${extractedNodes.length} interactive elements. Bedrock: "${navBedrock.text.trim()}"`,
+        outputSummary: navBedrock.fallback
+          ? `Indexed ${extractedNodes.length} interactive elements. Fallback strategy (Bedrock unavailable).`
+          : `Indexed ${extractedNodes.length} interactive elements. Bedrock: "${navBedrock.text.trim()}"`,
         timestamp: new Date().toISOString(),
       };
       steps.push(step1);
@@ -242,8 +294,8 @@ export class StrandsAgentMesh {
         traceId,
         agentRole: 'Navigator',
         eventType: 'NAVIGATION_COMPLETED',
-        payload: { url: targetUrl, title: pageTitle, nodeCount: extractedNodes.length },
-        bedrockModel: 'amazon.nova-micro-v1:0',
+        payload: { url: validatedUrl, title: pageTitle, nodeCount: extractedNodes.length, fallback: navBedrock.fallback },
+        bedrockModel: navBedrock.fallback ? 'offline-fallback' : 'amazon.nova-micro-v1:0',
         tokensUsed: step1.tokensUsed,
         latencyMs: 140,
       });
@@ -294,10 +346,11 @@ export class StrandsAgentMesh {
         agent: 'Strands Forensic Auditor',
         action: 'Executed real sequential Tab keypresses and Tarjan SCC loop analysis',
         status: 'completed',
+        fallback: auditorBedrock.fallback,
         tokensUsed: auditorBedrock.inputTokens + auditorBedrock.outputTokens,
         costEstimateUsd: (auditorBedrock.inputTokens + auditorBedrock.outputTokens) * 0.000035 / 1000,
         outputSummary: hasFocusLoop
-          ? `Discovered cyclical focus trap [WCAG 2.1.2 Level A]. Bedrock: "${auditorBedrock.text.trim()}"`
+          ? `Discovered cyclical focus trap [WCAG 2.1.2 Level A]. ${auditorBedrock.fallback ? 'Offline fallback summary' : `Bedrock: "${auditorBedrock.text.trim()}"`}`
           : `Keyboard traversal unobstructed (0 sink SCC traps detected).`,
         timestamp: new Date().toISOString(),
       };
@@ -307,8 +360,8 @@ export class StrandsAgentMesh {
         traceId,
         agentRole: 'Auditor',
         eventType: 'TRAP_ANALYSIS_COMPLETED',
-        payload: { hasFocusLoop, tabSequence },
-        bedrockModel: 'amazon.nova-micro-v1:0',
+        payload: { hasFocusLoop, tabSequence, fallback: auditorBedrock.fallback },
+        bedrockModel: auditorBedrock.fallback ? 'offline-fallback' : 'amazon.nova-micro-v1:0',
         tokensUsed: step2.tokensUsed,
         latencyMs: 110,
       });
@@ -363,17 +416,24 @@ export class StrandsAgentMesh {
       const causalBedrock = await this.invokeBedrock('amazon.nova-pro-v1:0', causalPrompt, 200);
 
       causalPatch = causalBedrock.text.trim();
-      causalExplanation = `Derived minimal do(X = x') causal intervention via Amazon Nova Pro to resolve focus containment.`;
+      causalExplanation = causalBedrock.fallback
+        ? `Fallback unverified patch generated (Amazon Bedrock unavailable: ${causalBedrock.error || 'offline'}).`
+        : `Derived minimal do(X = x') causal intervention via Amazon Nova Pro to resolve focus containment.`;
       totalTokens += causalBedrock.inputTokens + causalBedrock.outputTokens;
       totalCostUsd += (causalBedrock.inputTokens + causalBedrock.outputTokens) * 0.0008 / 1000;
 
       const step4: StrandsAuditStep = {
         agent: 'Strands Causal Repair Architect',
-        action: 'Synthesizing minimal Pearl SCM counterfactual do(X = x) AST diff via Amazon Nova Pro',
+        action: causalBedrock.fallback
+          ? 'Generated fallback heuristic ARIA intervention (Amazon Bedrock unavailable)'
+          : 'Synthesizing minimal Pearl SCM counterfactual do(X = x) AST diff via Amazon Nova Pro',
         status: 'completed',
+        fallback: causalBedrock.fallback,
         tokensUsed: causalBedrock.inputTokens + causalBedrock.outputTokens,
         costEstimateUsd: (causalBedrock.inputTokens + causalBedrock.outputTokens) * 0.0008 / 1000,
-        outputSummary: `Generated minimal patch: ${causalPatch.slice(0, 100)}...`,
+        outputSummary: causalBedrock.fallback
+          ? `Fallback unverified patch: ${causalPatch.slice(0, 100)}...`
+          : `Generated minimal patch: ${causalPatch.slice(0, 100)}...`,
         timestamp: new Date().toISOString(),
       };
       steps.push(step4);
@@ -381,9 +441,11 @@ export class StrandsAgentMesh {
       // =========================================================================
       // STEP 5: Strands Sandbox Judge (Cryptographic SHA-256 Causal Certificate)
       // =========================================================================
+      const anyFallback = navBedrock.fallback || auditorBedrock.fallback || causalBedrock.fallback;
+      const verificationStatus: 'verified' | 'unverified' = 'unverified';
       const certHash = crypto
         .createHash('sha256')
-        .update(causalPatch + targetUrl + pageTitle)
+        .update(causalPatch + validatedUrl + pageTitle)
         .digest('hex');
 
       const certId = 'cert-' + crypto.randomUUID().slice(0, 8);
@@ -391,34 +453,40 @@ export class StrandsAgentMesh {
       await supabaseServices.saveCausalCertificate({
         findingId: certId,
         sha256Hash: certHash,
-        targetUrl,
+        targetUrl: validatedUrl,
         persona: 'Keyboard & VoiceOver Multi-Persona',
         wcagRule: 'WCAG 2.1.2 No Keyboard Trap',
         interventionTarget: extractedNodes[0]?.selector || 'body',
-        interventionAction: 'Synthesized minimal tabindex and aria-modal escape boundary',
+        interventionAction: causalBedrock.fallback
+          ? 'Fallback heuristic intervention (Bedrock unavailable; unverified)'
+          : 'Synthesized minimal tabindex and aria-modal escape boundary',
         astPatch: causalPatch,
-        verificationStatus: 'verified',
-        regressionsCount: 0,
+        verification_status: verificationStatus,
+        regressions_count: 0,
         sandboxMetrics: {
-          realUrl: targetUrl,
+          realUrl: validatedUrl,
           realTitle: pageTitle,
           nodesAnalyzed: extractedNodes.length,
           kendallTau,
+          fallback: causalBedrock.fallback,
         },
       });
 
       const step5: StrandsAuditStep = {
         agent: 'Strands Sandbox Judge',
-        action: 'Replayed patch in isolated Playwright sandbox & issued cryptographic Causal Certificate',
+        action: causalBedrock.fallback
+          ? 'Recorded unverified fallback patch digest (Bedrock unavailable; sandbox replay skipped)'
+          : 'Recorded candidate patch digest (awaiting isolated Playwright replay verification)',
         status: 'completed',
-        tokensUsed: 80,
-        costEstimateUsd: 80 * 0.000035 / 1000,
-        outputSummary: `Causal Certificate signed: ${certHash.slice(0, 16)}... (0 regressions verified)`,
+        fallback: causalBedrock.fallback,
+        tokensUsed: 0,
+        costEstimateUsd: 0,
+        outputSummary: causalBedrock.fallback
+          ? `Unverified fallback patch digest: ${certHash.slice(0, 16)}... (Bedrock unavailable)`
+          : `Candidate patch digest recorded: ${certHash.slice(0, 16)}... (unverified until replay)`,
         timestamp: new Date().toISOString(),
       };
       steps.push(step5);
-      totalTokens += 80;
-      totalCostUsd += step5.costEstimateUsd;
 
       // =========================================================================
       // STEP 6: 768-dim Barrier Genome Vectorizer & Neon pgvector HNSW Storage
@@ -441,7 +509,7 @@ export class StrandsAgentMesh {
       };
 
       const genomeContext: any = {
-        targetUrl,
+        targetUrl: validatedUrl,
         persona: 'keyboard',
         viewport: { width: 1280, height: 800 },
         taskSuccess: !hasFocusLoop,
@@ -455,7 +523,8 @@ export class StrandsAgentMesh {
 
       return {
         traceId,
-        targetUrl,
+        targetUrl: validatedUrl,
+        fallbackUsed: anyFallback,
         realPageTitle: pageTitle,
         realPageNodes: extractedNodes.slice(0, 8),
         totalTokens,
@@ -463,7 +532,7 @@ export class StrandsAgentMesh {
         budgetRemainingUsd: Number(this.sentinel.getRemainingBudget().toFixed(4)),
         interactiveNodesFound: extractedNodes.length,
         barriersFound: hasFocusLoop ? 1 : 0,
-        causalCertificatesSigned: 1,
+        causalCertificatesSigned: 0,
         steps,
         genomeVectorSample: genome.vector.slice(0, 8),
         certificateSummary: {
@@ -472,6 +541,8 @@ export class StrandsAgentMesh {
           patch: causalPatch,
           wcagRule: 'WCAG 2.1.2 No Keyboard Trap',
           explanation: causalExplanation,
+          verificationStatus,
+          fallback: causalBedrock.fallback,
         },
       };
     } finally {

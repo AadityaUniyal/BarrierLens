@@ -1,4 +1,5 @@
 import { FindingKind, PersonaType } from '../types';
+import { backendBreaker } from '../agent/backend-circuit-breaker';
 
 export interface ConformalImpactScore {
   score: number; // 0.0 to 10.0
@@ -89,10 +90,15 @@ export class ConformalImpactModel {
   ): Promise<ConformalImpactScore> {
     const point = this.scoreFinding(kind, persona, blocksTask, stepIndex);
 
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
+    if (!isOnline) {
+      return point;
+    }
+
     try {
       const response = await fetch(`${this.backendUrl}/api/impact/calibrate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: backendBreaker.getAuthHeaders(),
         body: JSON.stringify({
           kind,
           persona,
@@ -106,6 +112,7 @@ export class ConformalImpactModel {
 
       if (response.ok) {
         const data = await response.json();
+        backendBreaker.markOnline(this.backendUrl);
         return {
           ...point,
           interval: [data.lo, data.hi],
@@ -113,7 +120,7 @@ export class ConformalImpactModel {
         };
       }
     } catch {
-      // Return static calibrated point
+      backendBreaker.markOffline(this.backendUrl);
     }
 
     return point;

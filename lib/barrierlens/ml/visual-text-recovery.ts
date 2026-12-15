@@ -27,12 +27,12 @@ export class VisualTextRecoveryClient {
     computedName: string = '',
     role: string = 'button'
   ): Promise<VisualTextAnalysisResult> {
-    const isOnline = await backendBreaker.checkAvailability();
+    const isOnline = await backendBreaker.checkAvailability(this.backendUrl);
     if (isOnline) {
       try {
         const res = await fetch(`${this.backendUrl}/api/ml/visual-text-recovery`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: backendBreaker.getAuthHeaders(),
           body: JSON.stringify({
             screenshot_b64: screenshotB64,
             computed_name: computedName,
@@ -43,7 +43,7 @@ export class VisualTextRecoveryClient {
 
         if (res.ok) {
           const data = await res.json();
-          backendBreaker.markOnline();
+          backendBreaker.markOnline(this.backendUrl);
           return {
             extractedText: data.extractedText || '',
             hasDiscrepancy: !!data.hasDiscrepancy,
@@ -54,7 +54,7 @@ export class VisualTextRecoveryClient {
           };
         }
       } catch {
-        backendBreaker.markOffline();
+        backendBreaker.markOffline(this.backendUrl);
       }
     }
 
