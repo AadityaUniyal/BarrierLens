@@ -17,6 +17,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npx tsx scripts/verify-week2-focus-engine.mjs
       - run: npx tsx scripts/verify-week3-accname-wcag.mjs
       - run: npx tsx scripts/verify-week4-announcement-gaps.mjs

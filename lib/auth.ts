@@ -84,7 +84,8 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 export const auth = betterAuth({
-  baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+  // Explicit setting first, then the public URL the host platform injects (Render), then local development.
+  baseURL: process.env.BETTER_AUTH_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000',
   secret: authSecret || 'dev_secret_only_local_fallback_min_32_characters_long',
   database: dbPool,
   advanced: {
@@ -96,7 +97,10 @@ export const auth = betterAuth({
   socialProviders: Object.keys(socialProviders).length > 0 ? socialProviders : undefined,
   plugins: [
     passkey({
-      rpID: process.env.AUTH_RP_ID || (process.env.VERCEL_URL ? process.env.VERCEL_URL.replace(/https?:\/\//, '') : 'localhost'),
+      rpID:
+        process.env.AUTH_RP_ID ||
+        process.env.RENDER_EXTERNAL_HOSTNAME ||
+        (process.env.VERCEL_URL ? process.env.VERCEL_URL.replace(/https?:\/\//, '') : 'localhost'),
       rpName: 'BarrierLens',
     }),
     organization(),

@@ -1,0 +1,36 @@
+# Render Blueprint: the web app and the audit worker, built from the same Dockerfile.
+# Postgres is external (Supabase, ap-northeast-1), so both services run in Singapore, the nearest Render region.
+# See docs/DEPLOYMENT.md for the architecture and the full environment contract.
+services:
+  - type: web
+    name: barrierlens-web
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: rebuild
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      # Signs sessions. Generated once by Render; never stored in the repository.
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      # BETTER_AUTH_URL and AUTH_RP_ID fall back to RENDER_EXTERNAL_URL / RENDER_EXTERNAL_HOSTNAME.
+
+  - type: worker
+    name: barrierlens-worker
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: rebuild
+    dockerfilePath: ./Dockerfile
+    dockerCommand: node --import tsx scripts/worker.mjs
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      # Deterministic agent: no model calls or provider keys, and the mode measured in docs/BENCHMARK.md.
+      - key: BARRIERLENS_AGENT_POLICY
+        value: rules
