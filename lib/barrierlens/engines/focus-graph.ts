@@ -20,10 +20,21 @@ export class FocusGraphEngine {
   private adjacency: Map<string, string[]> = new Map();
   private reverseAdjacency: Map<string, string[]> = new Map();
   private edges: FocusEdge[] = [];
+  /**
+   * Nodes from which Tab or Shift+Tab moved focus out of the document (to the browser UI). Transitions to
+   * the document are not graph edges, but they are exits: without them the last controls on a page look
+   * like a closed cycle whenever the backward probe does not reach the rest of the page.
+   */
+  private documentExitNodes = new Set<string>();
   private focusOrderList: FocusNode[] = [];
   private focusLossEvents: FocusLossFinding[] = [];
   /** Facts about the last forward Tab walk, used to tell a trap from a page that wraps around. */
-  lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0 };
+  /**
+   * How the last forward walk ended. `truncated` means it used every allowed press without settling into
+   * a cycle: the graph then covers only part of the page, so neither "no way out" nor "never reached"
+   * can be concluded from it.
+   */
+  lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0, truncated: false };
 
   /**
    * Register or retrieve a focus node
@@ -79,6 +90,7 @@ export class FocusGraphEngine {
   clear(): void {
     this.nodes.clear();
     this.adjacency.clear();
+    this.documentExitNodes.clear();
     this.reverseAdjacency.clear();
     this.edges = [];
     this.focusOrderList = [];
@@ -288,7 +300,7 @@ export class FocusGraphEngine {
     // Step 1: Forward Tab traversal
     const visitedTransitions = new Set<string>();
     let consecutiveRepeats = 0;
-    this.lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0 };
+    this.lastTraversal = { documentExits: 0, endedInCycle: false, forwardPresses: 0, truncated: false };
 
     for (let step = 0; step < maxSteps; step++) {
       const beforeSnapshot = currentSnapshot;
@@ -303,7 +315,10 @@ export class FocusGraphEngine {
       currentSnapshot = await this.getActiveElementSnapshot(page);
       this.lastTraversal.forwardPresses++;
       // Tabbing past the last control leaves the document (focus goes to browser UI).
-      if (currentSnapshot.isBody && !beforeSnapshot.isBody) this.lastTraversal.documentExits++;
+      if (currentSnapshot.isBody && !beforeSnapshot.isBody) {
+        this.lastTraversal.documentExits++;
+        this.documentExitNodes.add(beforeSnapshot.id);
+      }
 
       // Focus Loss Detection during Tab navigation
       if (detectLoss && !beforeSnapshot.isBody && currentSnapshot.isBody) {
@@ -385,6 +400,12 @@ export class FocusGraphEngine {
       }
     }
 
+    // Covered when the walk settled into a cycle, or passed the end of the document twice (every control
+    // reachable by Tab lies between two consecutive exits). Pages with one or two tab stops never form a
+    // repeated control-to-control edge, so the exit count is what shows they were fully walked.
+    this.lastTraversal.truncated =
+      !this.lastTraversal.endedInCycle && this.lastTraversal.documentExits < 2 && this.lastTraversal.forwardPresses >= maxSteps;
+
     // Step 3: Shift+Tab probing for backward transitions
     if (probeShiftTab && this.nodes.size > 0) {
       const shiftTabSteps = Math.min(this.nodes.size, 10);
@@ -406,6 +427,8 @@ export class FocusGraphEngine {
 
         if (!beforeSnapshot.isBody && !currentSnapshot.isBody) {
           this.addEdge(beforeSnapshot.id, currentSnapshot.id, 'Shift+Tab', { latencyMs: shiftLatency });
+        } else if (!beforeSnapshot.isBody && currentSnapshot.isBody) {
+          this.documentExitNodes.add(beforeSnapshot.id);
         }
       }
     }
@@ -531,7 +554,8 @@ export class FocusGraphEngine {
       const sccSet = new Set(scc);
 
       // Check for navigation exit edges (Tab / Shift+Tab) escaping the SCC
-      let hasExitEdge = false;
+      // Leaving the document is a way out, even though it is not an edge to another control.
+      let hasExitEdge = scc.some((nodeId) => this.documentExitNodes.has(nodeId));
       for (const nodeId of scc) {
         const neighbors = this.adjacency.get(nodeId) || [];
         for (const target of neighbors) {

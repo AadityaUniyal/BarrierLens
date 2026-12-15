@@ -26,6 +26,16 @@ function sanitizeJobError(raw: unknown): string {
   if (/cancel|cancelled|canceled|lease expired/i.test(stripped)) {
     return 'This audit was cancelled before completion.';
   }
+  // Raised before any detector runs (lib/barrierlens/agent/target-errors.ts): nothing was audited.
+  if (/automated-traffic check/i.test(stripped)) {
+    return 'The site served an automated-traffic check (for example a Cloudflare challenge) instead of the page, so nothing was audited. Audit a page you control, or ask the site owner to allow the audit browser.';
+  }
+  if (/rate-limited the audit browser/i.test(stripped)) {
+    return 'The site rate-limited the audit browser (HTTP 429), so nothing was audited. Try again later.';
+  }
+  if (/refused the audit browser/i.test(stripped)) {
+    return 'The site refused the audit browser (HTTP 403), so nothing was audited.';
+  }
   if (/timed?\s*out|timeout|ETIMEDOUT|time limit/i.test(stripped)) {
     return 'The target page took too long to respond. Try again or test a faster entry page.';
   }

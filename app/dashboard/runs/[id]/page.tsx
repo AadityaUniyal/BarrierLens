@@ -345,6 +345,18 @@ function RunView() {
         <Stat label="Task goal" value={run.taskSuccess ? "Reached" : "Not shown"} hint="Agent's report, needs review" />
       </dl>
 
+      {run.coverage?.keyboardSweep === "partial" && (
+        <Alert tone="warning" title="Keyboard sweep incomplete" className="mb-8">
+          The page needed more than {run.coverage.pressLimit} Tab presses, so the sweep stopped before covering it. Keyboard traps
+          and unreachable controls were not checked on this page; their absence here is not evidence.
+        </Alert>
+      )}
+      {run.coverage?.keyboardSweep === "failed" && (
+        <Alert tone="warning" title="Keyboard sweep did not run" className="mb-8">
+          Keyboard traps and unreachable controls were not checked on this page. Other findings are unaffected.
+        </Alert>
+      )}
+
       {run.steps.length > 0 && (
         <Replay run={run} findings={findings} index={Math.min(replayIndex, run.steps.length - 1)} onIndexChange={setReplayIndex} onSelectFinding={select} />
       )}

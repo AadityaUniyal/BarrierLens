@@ -169,6 +169,53 @@ async function showSignup(page:Page) {
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:'test-results/implementation/studio-result-mobile.png',fullPage:true});
+  await page.setViewportSize({width:1280,height:900});
+
+  // Features that need real findings, on W3C's deliberately inaccessible demo page (published for evaluating
+  // tools). Its navigation links call blur() on focus, so keyboard users can never reach them.
+  const BAD='https://www.w3.org/WAI/demos/bad/before/home.html';
+  const auditBad=async()=>{
+    const queued=await page.context().request.post('http://localhost:3000/api/audit/enqueue',{data:{targetUrl:BAD,goal:'Reach the main navigation with the keyboard'}});
+    assert.equal(queued.status(),200,`enqueue ${await queued.text()}`);
+    const {jobId:badJob}=await queued.json();
+    const result=await processNextJob(badJob); assert.equal(result.status,'completed',`external audit ${JSON.stringify(result)}`);
+    return String(result.runId);
+  };
+  const firstBad=await auditBad();
+  const badFindings=await sql`SELECT id,kind,evidence FROM findings WHERE run_id=${firstBad}`;
+  const unreachableNav=badFindings.filter((f:{kind:string;evidence:{selector?:string}})=>f.kind==='unreachable_control'&&String(f.evidence?.selector||'').startsWith('#home'));
+  assert.equal(unreachableNav.length,1,'the blur-on-focus Home link is reported as unreachable');
+  assert.equal(badFindings.filter((f:{kind:string})=>f.kind==='keyboard_trap').length,0,'no trap on a page without one');
+  console.log('PASS external page findings',JSON.stringify({findings:badFindings.length,unreachable:badFindings.filter((f:{kind:string})=>f.kind==='unreachable_control').length}));
+
+  const triage=await page.context().request.post('http://localhost:3000/api/findings/triage',{data:{findingId:unreachableNav[0].id,label:'accepted'}});
+  assert.equal(triage.status(),200,`triage ${await triage.text()}`);
+  const reviews=await page.context().request.get(`http://localhost:3000/api/findings/triage?findingId=${unreachableNav[0].id}`);
+  assert.equal(reviews.status(),200);
+  assert.ok(JSON.stringify(await reviews.json()).includes('accepted'),'review is stored');
+  console.log('PASS finding triage');
+
+  const html=await page.context().request.get(`http://localhost:3000/api/audit/${firstBad}/export`);
+  assert.equal(html.status(),200); assert.match(html.headers()['content-type'],/text\/html/);
+  const htmlBody=await html.text();
+  assert.match(htmlBody,/Not Evaluated/); assert.match(htmlBody,/does not certify/i);
+  assert.doesNotMatch(htmlBody,/>Supports</,'never claims a criterion is supported');
+  const json=await page.context().request.get(`http://localhost:3000/api/audit/${firstBad}/export?format=json`);
+  assert.equal(json.status(),200);
+  assert.ok(Array.isArray((await json.json()).tableEntries),'JSON report has the criteria table');
+  console.log('PASS report export (HTML and JSON)');
+
+  const secondBad=await auditBad();
+  await page.goto(`http://localhost:3000/dashboard/runs/${secondBad}/compare?with=${firstBad}`,{waitUntil:'domcontentloaded',timeout:60000});
+  await page.getByRole('heading',{name:'Compare runs'}).waitFor();
+  assert.equal(await page.getByText('Nothing to compare yet').count(),0);
+  await page.getByText('Still present').first().waitFor();
+  await page.getByText('#home > a',{exact:true}).first().waitFor({timeout:30000}); // the persisting barrier, by element
+  console.log('PASS compare two runs with findings');
+
+  await page.goto('http://localhost:3000/dashboard/findings',{waitUntil:'domcontentloaded',timeout:60000});
+  await page.getByText('#home > a',{exact:true}).first().waitFor({timeout:30000});
+  console.log('PASS findings page lists saved findings');
   const second=await browser.newContext({viewport:{width:1200,height:900}});
   const outsider=await second.newPage();
   await outsider.goto('http://localhost:3000/login',{waitUntil:'domcontentloaded',timeout:60000});

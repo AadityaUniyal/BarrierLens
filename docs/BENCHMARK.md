@@ -59,6 +59,21 @@ After Phase 4 (all 18 cases; 18/18 stable):
 | Name | 6 | 0 | 3 | 1.00 | 0.67 | 0.80 |
 | Silent change | 9 | 0 | 0 | 1.00 | 1.00 | 1.00 |
 
+After the Phase 5 external-check fixes (all 19 cases, including the new long-page control; 19/19
+stable; `benchmark/results/rules-phase5.json`):
+
+| Category | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| Trap | 9 | 0 | 0 | 1.00 | 1.00 | 1.00 |
+| Unreachable | 12 | 0 | 0 | 1.00 | 1.00 | 1.00 |
+| Name | 6 | 0 | 3 | 1.00 | 0.67 | 0.80 |
+| Silent change | 9 | 0 | 0 | 1.00 | 1.00 | 1.00 |
+
+An intermediate version of the coverage rule counted pages with one or two tab stops as partially
+walked. It withheld both held-out unreachable findings (recall 0.50) until the rule was corrected to
+"settled into a cycle, or passed the end of the document twice". The corpus caught it before it
+shipped.
+
 ## What changed, and why
 
 | Error | Root cause | Fix |
@@ -70,10 +85,31 @@ After Phase 4 (all 18 cases; 18/18 stable):
 | Opening a dialog reported as a silent change | A divergence score could raise a finding by itself and ignored focus; focus moving into new content is announced | The score enriches evidence only; a change is not silent when focus moves inside it |
 | Form error text missed | The in-page observer ignored added text nodes, the usual result of `el.textContent = "…"` | Text-node insertions are recorded, and announced when inside a live region |
 | Held-out icon-font case | Case was mislabelled: an emoji in CSS `content` is part of the accessible name | Case corrected to a Private Use Area glyph. Still missed: the name check flags only empty names. Known gap |
+| Trap reported on the last footer links of W3C's accessible demo page (found by the external check below) | Moving focus out of the document was not recorded as an edge, and the 10-press Shift+Tab probe only reached the page's tail. On pages longer than the probe, the last few controls looked like a closed cycle | Leaving the document counts as an exit from a component. Regression case `control-long-footer.html` (dev): a false trap without the fix, clean with it |
+| Long pages could yield a "trap" and many "unreachable" controls from a walk that ran out of presses | A truncated walk ends at an arbitrary frontier | A walk that hits the press limit without settling makes no trap or reachability claim; the run records `coverage.keyboardSweep: "partial"` and the run page and CI report say so |
+| Every finding on a site behind a bot check described the challenge page, and the audit was reported as complete | The auditor sent a fixed desktop-Chrome user agent that disagreed with the real browser, and filed the challenge as an ordinary finding | It now sends the browser's real user agent plus `BarrierLens-Auditor/1.0`, which W3C serves normally. A challenge or refusal stops the audit with "nothing was audited", fails the CI check, and is not retried |
+
+## External check: W3C Before-and-After Demonstration
+
+W3C publishes an inaccessible demo site and a repaired version of it for evaluating tools. Both home
+pages were audited with the rules policy (`benchmark/results/external-w3c-bad.json` has the command
+and every result):
+
+| Page | Keyboard sweep | Traps | Unreachable controls | axe-core |
+|---|---|---|---|---|
+| [Before](https://www.w3.org/WAI/demos/bad/before/home.html) (inaccessible) | complete | 0 | 14 | 46 |
+| [After](https://www.w3.org/WAI/demos/bad/after/home.html) (repaired) | complete | 0 | 0 | 2 (target size) |
+
+All 14 unreachable controls were checked by hand. Each is a link with `onfocus="blur();"`, which
+throws keyboard focus off the link as soon as it arrives. 150 independent Tab presses in a separate
+browser never focused any of them. This is not a precision or recall measurement: W3C's issue list
+for the page was not used as ground truth, so missed barriers are not counted. It shows the detectors
+behave sensibly on a real page that was not written for this project. The check found three bugs,
+listed in the table above.
 
 ## Limits
 
-- 18 small, hand-written pages by one author. Perfect dev scores show the fixes work on these
+- 19 small, hand-written pages by one author. Perfect dev scores show the fixes work on these
   patterns, not that the detectors generalise; the held-out first pass is the better estimate.
   The next step is a larger corpus with independently written cases and real-site samples.
 - The sweep covers the page as loaded. Traps that appear later in a journey are found only when

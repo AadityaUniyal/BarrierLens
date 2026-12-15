@@ -63,11 +63,17 @@ default command and health check path `/api/health`, and a background worker wit
 no inbound port. Serverless function hosts can serve the web process, but cannot run the worker: it
 needs a long-lived process with a browser.
 
+### Render
+
+`render.yaml` describes the same two services for Render: the web service on the free plan and the
+worker on `starter`, in Singapore, near the database. They deploy only after CI passes, and the worker
+uses the rules policy. The file validates against Render's schema, and Render's planner accepted
+everything except billing: background workers have no free plan. It has not been deployed.
+
 ## Security notes
 
 - Target URLs are checked against private and special-use address ranges before each audit and on every
   redirect. Checking a URL does not stop DNS rebinding after the check, so restrict the worker's outbound
   network at the platform level: no access to metadata endpoints or private ranges.
 - Give the worker's database role only the access it needs to the job, run, finding and event tables.
-- Keep secrets in the platform's secret store. Never put them in the image, `amplify.yml` output or the
-  repository.
+- Keep secrets in the platform's secret store, never in the image or the repository.

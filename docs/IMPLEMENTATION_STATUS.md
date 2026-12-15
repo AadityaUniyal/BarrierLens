@@ -116,3 +116,19 @@ The original audit remains the source of the intended final scope. This status f
 - Deployment: one image for web and worker (`Dockerfile`), running as an unprivileged user with Chromium pinned to the installed Playwright version, and with no secrets in the image. Compose runs web and worker. The Python ML backend is an opt-in profile. The new CI job `container-image` builds the image, launches Chromium inside it, loads the worker module and checks that the web server starts and fails closed without a database. Docker is not available on the development machine, so these container checks run only in CI. Environment contract and topology: `docs/DEPLOYMENT.md`.
 - CI now also runs on pushes to `rebuild`. The duplicate `barrierlens-pr.yml` was removed.
 - Verified locally: TypeScript, lint, build, 18/18 unit tests, 18/18 security tests, benchmark (1 repeat). No hosted deployment was made in this phase.
+
+## Claims and correctness pass (December 2026)
+
+The user chose not to deploy to a paid host. This pass checked every claim in the repository against code, tests and live behaviour.
+
+- **Docs rewritten from code.** `ARCHITECTURE.md` and `API_REFERENCE.md` described a swarm, do-calculus repair, a 768-dimension genome, Neon, unlisted endpoints and a hosted URL. They now describe the 16 actual routes and the actual pipeline. The README states that nothing is hosted publicly; the old Vercel URL serves a pre-rebuild build, and the documented EC2 address does not respond. The AWS deployment doc, `amplify.yml` (which copied secrets into build output) and the EC2 user-data script were removed. The user-data script contained the Supabase project ID and publishable key, but no password; they remain in Git history. `render.yaml` stays, documented as not deployed.
+- **External check on W3C's Before-and-After demo** found three bugs:
+  - a false keyboard trap on long pages, because leaving the document was not an exit;
+  - partial walks could have produced trap and unreachable claims;
+  - a spoofed user agent drew a Cloudflare challenge, which was then filed as an ordinary finding while the run passed.
+
+  Fixes: document exits count as exits; partial sweeps are recorded (`coverage`) and shown on the run page, CI report and HTML export; the browser identifies honestly; challenges stop the audit with "nothing was audited", fail CI and are not retried. After the fixes, the inaccessible page reports 14 unreachable links, each verified by hand as `onfocus="blur()"`, and the repaired page reports none.
+- **Evidence tiers made consistent:** silent changes are *observed* (measured, not replayed). The focus-order and icon-keyword heuristics are *suspected*. The VPAT-style report never states "Supports", and its code header no longer claims to be official.
+- **Benchmark:** 19 cases, including the new `control-long-footer.html` regression control; 19/19 stable over 3 repeats. Precision is 1.00 in all categories; recall is 1.00 except names (0.67). An intermediate coverage rule that cut unreachable recall to 0.50 was caught by the held-out cases and fixed.
+- **GitHub CI:** all three workflows pass on `18bd85a`. The engine job had never installed Chromium.
+- The authenticated journey now also covers triage of a real finding, HTML/JSON export content, comparison of two runs with findings, and the findings list, using the W3C demo page. **It has not been run yet**, because it writes disposable accounts to the configured database.

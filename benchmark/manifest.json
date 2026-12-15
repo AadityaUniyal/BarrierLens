@@ -190,6 +190,12 @@
       "goal": "Show filters and apply them",
       "split": "holdout",
       "expected": []
+    },
+    {
+      "file": "control-long-footer.html",
+      "goal": "Read the article and reach the footer links",
+      "expected": [],
+      "split": "dev"
     }
   ]
 }

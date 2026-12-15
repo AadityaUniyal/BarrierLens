@@ -98,3 +98,11 @@ test('JUnit escapes markup and marks below-threshold findings as skipped', () =>
   assert.match(xml, /<skipped message="Reported, below the gate/);
   assert.doesNotMatch(xml, /<b>/);
 });
+
+test('a partial keyboard sweep is called out so missing findings are not read as a pass', () => {
+  const results = [{ url: 'http://localhost/long', run: run([], { coverage: { keyboardSweep: 'partial', forwardPresses: 200, pressLimit: 200 } }) }];
+  const md = renderMarkdown(evaluateGate(results, defaults), results, defaults);
+  assert.match(md, /Keyboard sweep incomplete: the page needed more than 200 Tab presses/);
+  const complete = [{ url: 'http://localhost/', run: run([], { coverage: { keyboardSweep: 'complete' } }) }];
+  assert.doesNotMatch(renderMarkdown(evaluateGate(complete, defaults), complete, defaults), /Keyboard sweep/);
+});

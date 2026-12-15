@@ -27,6 +27,14 @@ export interface SweepResult {
   candidateCount: number;
   keyPresses: number;
   focusOrder: string[];
+  /**
+   * False when the walk ran out of key presses before settling (very long pages). Trap and
+   * unreachable-control results are then withheld rather than inferred from a partial graph.
+   */
+  complete: boolean;
+  /** Forward Tab presses used, and the most allowed. */
+  forwardPresses: number;
+  pressLimit: number;
 }
 
 export interface ContainmentProbe {
@@ -201,7 +209,10 @@ export async function runKeyboardSweep(page: Page): Promise<SweepResult> {
   const graph = new FocusGraphEngine();
   const maxSteps = Math.min(200, Number(tabStops) * 2 + 10);
   const traversal = await graph.traversePage(page, { maxSteps, stepDelayMs: 30, exploreCompositeWidgets: true, probeShiftTab: true, detectLoss: false });
-  let trap = await graph.findKeyboardTrapsLive(page);
+  // A walk that stopped at the press limit ends at an arbitrary frontier: the last few controls look like
+  // a closed cycle and everything past them looks unreachable. Neither is evidence, so make no claim.
+  const complete = !graph.lastTraversal.truncated;
+  let trap = complete ? await graph.findKeyboardTrapsLive(page) : null;
 
   const collected = (await page.evaluate(COLLECT_CANDIDATES)) as {
     unreachable: UnreachableControl[];
@@ -238,7 +249,10 @@ export async function runKeyboardSweep(page: Page): Promise<SweepResult> {
   return {
     trap,
     // Controls behind a trap are a consequence of it, not separate barriers.
-    unreachable: trap ? [] : unreachable,
+    unreachable: trap || !complete ? [] : unreachable,
+    complete,
+    forwardPresses: graph.lastTraversal.forwardPresses,
+    pressLimit: maxSteps,
     reachedCount: collected.reachedCount,
     candidateCount: collected.candidateCount + collected.pointer.length,
     keyPresses: traversal.edges.length,

@@ -1,0 +1,114 @@
+{
+  "description": "External check on W3C WAI Before-and-After Demonstration (BAD) home pages. Not scored against ground truth; see docs/BENCHMARK.md#external-check-w3c-before-and-after-demonstration.",
+  "command": "BARRIERLENS_AGENT_POLICY=rules npx tsx scripts/barrierlens-ci.ts --url=https://www.w3.org/WAI/demos/bad/before/home.html,https://www.w3.org/WAI/demos/bad/after/home.html --fail-on=none",
+  "generatedAt": "2026-12-15T16:15:43.642Z",
+  "pages": [
+    {
+      "url": "https://www.w3.org/WAI/demos/bad/before/home.html",
+      "coverage": {
+        "keyboardSweep": "complete",
+        "forwardPresses": 61,
+        "pressLimit": 122
+      },
+      "findingsByKind": {
+        "unreachable_control": 14,
+        "axe_violation": 46
+      },
+      "unreachable": [
+        {
+          "selector": "#home > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#news > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#tickets > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#survey > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(2) > div:nth-of-type(1) > a",
+          "name": "Heat wave linked to temperatures",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(2) > div:nth-of-type(2) > a",
+          "name": "Man Gets Nine Months in Violin Case",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(2) > div:nth-of-type(3) > a",
+          "name": "Lack of brains hinders research",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(4) > div:nth-of-type(1) > span > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(4) > div:nth-of-type(2) > span > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > div:nth-of-type(4) > div:nth-of-type(3) > span > a",
+          "name": "",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > p:nth-of-type(2) > span > a:nth-of-type(1)",
+          "name": "Click here",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#content > p:nth-of-type(2) > span > a:nth-of-type(2)",
+          "name": "Click here",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#page > table > tbody > tr > td > table > tbody > tr:nth-of-type(2) > td:nth-of-type(2) > table:nth-of-type(2) > tbody > tr > td:nth-of-type(5) > table > tbody > tr:nth-of-type(4) > td > table > tbody > tr > td > div > a",
+          "name": "Read More...",
+          "reason": "not_in_tab_order"
+        },
+        {
+          "selector": "#page > table > tbody > tr > td > table > tbody > tr:nth-of-type(2) > td:nth-of-type(2) > table:nth-of-type(2) > tbody > tr > td:nth-of-type(5) > table > tbody > tr:nth-of-type(9) > td > table > tbody > tr > td > a",
+          "name": "Read More...",
+          "reason": "not_in_tab_order"
+        }
+      ],
+      "axeRules": [
+        "Elements must meet minimum color contrast ratio thresholds (color-contrast)",
+        "<html> element must have a lang attribute (html-has-lang)",
+        "Images must have alternative text (image-alt)",
+        "Links must have discernible text (link-name)",
+        "Select element must have an accessible name (select-name)",
+        "All touch targets must be 24px large, or leave sufficient space (target-size)"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/WAI/demos/bad/after/home.html",
+      "coverage": {
+        "keyboardSweep": "complete",
+        "forwardPresses": 62,
+        "pressLimit": 124
+      },
+      "findingsByKind": {
+        "axe_violation": 2
+      },
+      "unreachable": [],
+      "axeRules": [
+        "All touch targets must be 24px large, or leave sufficient space (target-size)"
+      ]
+    }
+  ]
+}

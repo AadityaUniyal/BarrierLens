@@ -1,11 +1,9 @@
 /**
- * BarrierLens Official VPAT 2.5 & Legal Defense Vault Engine
- *
- * Compliant with:
- * - ITI VPAT 2.5 Edition (WCAG, Section 508, EN 301 549)
- * - W3C WCAG 2.2 Level A and Level AA
- * - Revised Section 508 Chapter 5 (Software) & Chapter 6 (Documentation)
- * - European Standard EN 301 549 V3.2.1 Chapter 9 (Web)
+ * Draft evaluation report laid out like a VPAT 2.5 table (WCAG 2.2 criteria with Section 508 and
+ * EN 301 549 clause references). It maps recorded findings to criteria: a criterion with findings is
+ * "Partially Supports" or "Does Not Support", and every other criterion is "Not Evaluated". It never
+ * reports "Supports", because an automated keyboard audit cannot establish conformance. It is not an
+ * ITI-issued VPAT and not a legal compliance document.
  */
 
 import { AuditRun, BarrierFinding } from "../types";
@@ -60,7 +58,7 @@ export interface VPATReportBundle {
 
 export class VPATGenerator {
   /**
-   * Generates the complete official VPAT 2.5 matrix across all statutory clauses.
+   * Builds the criteria table from a run's findings (see the file header for what it can and cannot claim).
    */
   generateVPATBundle(
     run: AuditRun,
@@ -331,7 +329,7 @@ export class VPATGenerator {
   /**
    * Generates an escaped, printable draft evaluation.
    */
-  generatePrintableHTML(bundle: VPATReportBundle, _run: AuditRun): string {
+  generatePrintableHTML(bundle: VPATReportBundle, run: AuditRun): string {
     const escape = (value: unknown) =>
       String(value ?? "").replace(
         /[&<>"']/g,
@@ -347,7 +345,7 @@ export class VPATGenerator {
     return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Accessibility evaluation</title>
     <style>body{font:16px/1.6 system-ui;color:#17212b;max-width:1000px;margin:40px auto;padding:24px}table{border-collapse:collapse;width:100%}th,td{padding:12px;text-align:left;border-bottom:1px solid #b8c1cc;vertical-align:top}code{overflow-wrap:anywhere}</style>
     <h1>Accessibility evaluation · Draft</h1><p>${escape(bundle.targetUrl)}</p><p><strong>${escape(bundle.conformanceSummary.overallStatus)}</strong> · ${escape(bundle.evaluationDate)}</p>
-    <p>This automated evaluation covers the recorded journey only. It does not certify legal compliance or complete WCAG conformance. Untested criteria require further evaluation.</p>
+    <p>This automated evaluation covers the recorded journey only. It does not certify legal compliance or complete WCAG conformance. Untested criteria require further evaluation.</p>${run?.coverage?.keyboardSweep === "partial" ? `<p><strong>Keyboard sweep incomplete:</strong> the page needed more than ${escape(run.coverage.pressLimit)} Tab presses, so keyboard traps and unreachable controls were not checked.</p>` : run?.coverage?.keyboardSweep === "failed" ? `<p><strong>Keyboard sweep did not run:</strong> keyboard traps and unreachable controls were not checked.</p>` : ""}
     <table><caption>Observed evidence and remaining evaluation</caption><thead><tr><th>Criterion</th><th>Result</th><th>Evidence / limitations</th></tr></thead><tbody>${bundle.tableEntries.map((e) => `<tr><td>${escape(e.clauseId)} ${escape(e.name)}</td><td>${escape(e.conformance)}</td><td>${escape(e.remarks)}</td></tr>`).join("")}</tbody></table>
     <p>Report integrity digest (not a certification): <code>${escape(bundle.cryptographicSignature)}</code></p></html>`;
   }

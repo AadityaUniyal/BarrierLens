@@ -35,7 +35,7 @@ export class LLMRouter {
   }
 
   /**
-   * Fast Tier 2 Decision via Local GPU SLM (Qwen2.5-Coder on RTX 4050)
+   * Tier 2 decision from an optional local model server (PYTHON_BACKEND_URL)
    * or Cloud Groq (LLaMA 3.3 70B) over the compact AX-tree
    */
   async decideNextAction(
@@ -51,7 +51,7 @@ export class LLMRouter {
       return this.ruleDecision(history, currentFocusSelector);
     }
 
-    // 1. Try Local GPU SLM First (100% Offline, Private, Runs on RTX 4050)
+    // 1. Try the optional local model server first
     try {
       const slmResult = await this.queryLocalSLM(goal, persona, currentFocusSelector || '', compactAXTree, history, reflexionContext);
       if (slmResult) {
@@ -89,7 +89,7 @@ Output format:
   "isGoalReached": false
 }`;
 
-    // 2. Try Amazon Bedrock Nova Foundation Model First (Verified AWS STS Credentials)
+    // 2. Then Amazon Bedrock, when AWS credentials are configured
     if (this.bedrockClient) {
       try {
         const payload = {

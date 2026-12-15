@@ -24,6 +24,7 @@ import { EXTRACT_AX_NODES_SCRIPT, serializeAXTree, SerializedAXNode } from '../c
 import { extractCDPAXTree } from '../cdp/cdp-ax-extractor';
 import { AxeBaselineRunner } from '../engines/axe-baseline-runner';
 import { runKeyboardSweep, probeContainment } from '../engines/keyboard-sweep';
+import { detectBlockedTarget, TargetUnavailableError } from './target-errors';
 import { AutonomousReconEngine } from './recon-engine';
 import { ContextAwareInputFuzzer } from './input-fuzzer';
 import { AuditRun, BarrierFinding, ActionStep, PersonaType, FocusNode } from '../types';
@@ -103,6 +104,22 @@ export interface AuditSessionOptions {
   persist?: boolean;
 }
 
+const userAgentCache = new WeakMap<object, string>();
+/** The connected browser's real user agent, read once per browser instance. */
+async function browserUserAgent(browser: { newContext: () => Promise<any> }): Promise<string> {
+  const cached = userAgentCache.get(browser);
+  if (cached) return cached;
+  const probe = await browser.newContext();
+  try {
+    const page = await probe.newPage();
+    const ua = String(await page.evaluate('navigator.userAgent'));
+    userAgentCache.set(browser, ua);
+    return ua;
+  } finally {
+    await probe.close();
+  }
+}
+
 export class AuditorCore {
   private router = new LLMRouter();
   private focusGraph = new FocusGraphEngine();
@@ -157,6 +174,7 @@ export class AuditorCore {
 
     let taskSuccess = false;
     let kendallTauResult = undefined;
+    let coverage: NonNullable<AuditRun['coverage']> = { keyboardSweep: 'failed' };
     let activeGoal = (goal || '').trim();
 
     try {
@@ -164,7 +182,10 @@ export class AuditorCore {
       context = await browser.newContext({
         serviceWorkers: 'block',
         viewport: persona === 'low_vision' ? { width: 320, height: 568 } : { width: 1280, height: 800 },
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 BarrierLens-Auditor/1.0',
+        // Identify honestly: the browser's own user agent plus a product token. A hard-coded desktop
+        // Chrome string that disagrees with the real browser is what bot checks flag (W3C served a
+        // challenge to it, and the real page to this).
+        userAgent: `${await browserUserAgent(browser)} BarrierLens-Auditor/1.0`,
         locale: 'en-US',
         extraHTTPHeaders: sessionOptions?.extraHeaders || undefined
       });
@@ -261,6 +282,14 @@ export class AuditorCore {
       await page.evaluate(INJECTED_OBSERVER_SCRIPT).catch(() => {});
       await page.waitForTimeout(1000);
 
+      // Stop before any detector runs if the site served a challenge instead of the page: every finding
+      // would describe the challenge, and an empty result would wrongly read as "no barriers".
+      const blocked = detectBlockedTarget(navResponse?.status?.() ?? null, await page.title().catch(() => ''));
+      if (blocked) {
+        onProgress?.({ type: 'status', data: { stage: 'navigation', error: blocked } });
+        throw new TargetUnavailableError(blocked);
+      }
+
       // 🛡️ Auto-bypass cookie consent banners & promotional overlays
       if (sessionOptions?.bypassConsent !== false) {
         await this.autoBypassConsentBanners(page, onProgress);
@@ -276,7 +305,11 @@ export class AuditorCore {
       // the exploration agent (or a model) happened to choose, so every page gets the same walk.
       try {
         const sweep = await runKeyboardSweep(page);
-        onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', reached: sweep.reachedCount, candidates: sweep.candidateCount } });
+        coverage = { keyboardSweep: sweep.complete ? 'complete' : 'partial', forwardPresses: sweep.forwardPresses, pressLimit: sweep.pressLimit };
+        onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', reached: sweep.reachedCount, candidates: sweep.candidateCount, complete: sweep.complete } });
+        if (!sweep.complete) {
+          onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', warning: `The page needed more than ${sweep.pressLimit} Tab presses to walk, so trap and unreachable-control checks were not concluded for it.` } });
+        }
         if (sweep.trap) {
           const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, 0);
           const sweepTrap: BarrierFinding = {
@@ -338,41 +371,6 @@ export class AuditorCore {
       } catch (sweepErr: any) {
         console.warn('[AuditorCore] Keyboard sweep warning:', sweepErr?.message || sweepErr);
         onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', warning: 'Keyboard sweep did not complete; trap and reachability checks are partial.' } });
-      }
-
-      const statusCode = navResponse?.status() || 200;
-      const pageTitle = await page.title().catch(() => '');
-      const isBotGated = statusCode === 403 || 
-                         statusCode === 429 || 
-                         pageTitle.toLowerCase().includes('just a moment') || 
-                         pageTitle.toLowerCase().includes('attention required') || 
-                         pageTitle.toLowerCase().includes('cloudflare');
-
-      if (isBotGated) {
-        findings.push({
-          id: crypto.randomUUID(),
-          runId,
-          stepIdx: 0,
-          kind: 'axe_violation',
-          trustTier: 'observed',
-          wcagRules: ['2.1.1'],
-          severity: 'moderate',
-          severityScore: 4.5,
-          severityInterval: [3.5, 5.5],
-          title: 'Bot Mitigation / Anti-Bot Gate Encountered',
-          summary: `Target domain presented an anti-bot challenge (HTTP ${statusCode} - "${pageTitle || 'Challenge'}"). Traversal was restricted.`,
-          evidence: {
-            statusCode,
-            pageTitle,
-            targetUrl
-          },
-          selector: 'body',
-          description: `Target domain presented an anti-bot gate. Automated live crawl was restricted. Run audits via authenticated API tokens, CI/CD, or local DOM fixtures.`
-        });
-        onProgress?.({
-          type: 'status',
-          data: { warning: `Target domain is gated by anti-bot mitigation (HTTP ${statusCode}). Recorded diagnostic finding.` }
-        });
       }
 
       // Autonomous Reconnaissance: If goal is empty or default generic, deduce mission dynamically from DOM landmarks
@@ -913,7 +911,8 @@ export class AuditorCore {
             runId,
             stepIdx,
             kind: 'silent_state_change',
-            trustTier: 'proven',
+            // Measured (mutation without a live-region or focus announcement), not replayed from keys.
+            trustTier: 'observed',
             wcagRules: ['WCAG 4.1.3 Status Messages (Level AA)', 'WCAG 3.3.1 Error Identification'],
             severity: impact.severity,
             severityScore: impact.score,
@@ -1076,7 +1075,8 @@ export class AuditorCore {
         nodes: this.focusGraph.getNodes(),
         edges: this.focusGraph.getEdges()
       },
-      tierMix
+      tierMix,
+      coverage
     };
 
     if (sessionOptions?.persist === false) {

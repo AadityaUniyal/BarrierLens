@@ -161,6 +161,12 @@ export function renderMarkdown(gate: GateResult, results: PageResult[], options:
       lines.push(`The audit could not run: ${page.error}`, '');
       continue;
     }
+    const coverage = results.find((r) => r.url === page.url)?.run?.coverage;
+    if (coverage?.keyboardSweep === 'partial') {
+      lines.push(`> Keyboard sweep incomplete: the page needed more than ${coverage.pressLimit} Tab presses, so traps and unreachable controls were not checked here. Absence of those findings is not evidence.`, '');
+    } else if (coverage?.keyboardSweep === 'failed') {
+      lines.push('> Keyboard sweep did not run on this page, so traps and unreachable controls were not checked here.', '');
+    }
     if (page.known) lines.push(`Compared with the baseline: ${page.findings.length - page.known.size} new, ${page.known.size} still present, ${page.resolvedCount} resolved.`, '');
     if (!page.findings.length) {
       lines.push('No findings from the keyboard sweep, dialog probe, name or announcement checks on this page.', '');

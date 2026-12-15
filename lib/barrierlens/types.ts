@@ -351,6 +351,15 @@ export interface AuditRun {
     tier2Groq: number;
     tier3Gemini: number;
   };
+  /**
+   * How much of the page the deterministic keyboard sweep covered. `partial` means it ran out of key
+   * presses first, so trap and unreachable-control checks were withheld for this page.
+   */
+  coverage?: {
+    keyboardSweep: 'complete' | 'partial' | 'failed';
+    forwardPresses?: number;
+    pressLimit?: number;
+  };
 }
 
 export interface VerifiedFixResult {

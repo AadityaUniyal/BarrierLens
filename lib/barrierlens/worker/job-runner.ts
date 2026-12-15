@@ -260,15 +260,19 @@ export async function processNextJob(onlyJobId?: string) {
     await progressWrites.catch((progressError: Error) =>
       console.error('[Worker] Progress persistence failed:', progressError.message));
     console.error("[Worker API] Job execution failed:", err.message);
+    // Errors such as a target serving a bot challenge will not change on retry; fail them at once and
+    // show their user-facing message. Everything else keeps the generic reason and up to 3 attempts.
+    const permanent = err?.permanent === true;
+    const publicReason = permanent && typeof err.publicMessage === 'string' ? err.publicMessage : 'Audit attempt could not complete';
     if (currentJobId) {
       try {
         await sql.begin(async (tx: any) => {
         const updated = await tx`
           UPDATE jobs
           SET
-            status = CASE WHEN attempts < 3 THEN 'pending' ELSE 'failed' END,
+            status = CASE WHEN ${permanent} THEN 'failed' WHEN attempts < 3 THEN 'pending' ELSE 'failed' END,
             locked_at = NULL,
-            run_after = CASE WHEN attempts < 3 THEN NOW() + INTERVAL '30 seconds' ELSE run_after END,
+            run_after = CASE WHEN NOT ${permanent} AND attempts < 3 THEN NOW() + INTERVAL '30 seconds' ELSE run_after END,
             payload = jsonb_set(
               CASE WHEN jsonb_typeof(payload) = 'object' THEN payload ELSE '{}'::jsonb END,
               '{error}',
@@ -286,7 +290,7 @@ export async function processNextJob(onlyJobId?: string) {
           await tx`INSERT INTO audit_run_events(job_id,run_id,user_id,attempt,event_type,data)
             VALUES(${currentJobId},${runId},${userId},${currentAttempt},
               ${row.status === 'pending' ? 'retry' : 'failed'},
-              ${sql.json({reason: 'Audit attempt could not complete'})}::jsonb)`;
+              ${sql.json({reason: publicReason})}::jsonb)`;
         }
         });
       } catch (updateErr) {
