@@ -101,7 +101,7 @@ export function WorkspaceShell({
   const initial = displayName.charAt(0).toUpperCase();
 
   const account = (
-    <div className="grid gap-3 border-t border-border pt-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-border pt-4">
       <ThemeToggle className="w-full justify-between" />
       <div className="flex items-center gap-3">
         <span

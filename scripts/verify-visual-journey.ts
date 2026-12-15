@@ -17,12 +17,13 @@ async function showSignup(page:Page) {
  let userId='', otherId='', browser;
  try {
   browser=await chromium.launch({headless:true});
-  const page=await browser.newPage({viewport:{width:1440,height:960}});
+  const ownerContext=await browser.newContext({viewport:{width:1440,height:960}});
+  const page=await ownerContext.newPage();
   await page.goto('http://localhost:3000/login',{waitUntil:'domcontentloaded',timeout:60000});
   await showSignup(page);
   await page.getByLabel('Name').fill('Visual verification');
   await page.getByLabel('Email address').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:/Create account/}).click();
   await page.waitForURL('**/dashboard',{waitUntil:'domcontentloaded',timeout:60000});
   const [account]=await sql`SELECT id FROM "user" WHERE email=${email}`;assert.ok(account);userId=account.id;
@@ -39,7 +40,7 @@ async function showSignup(page:Page) {
   assert.deepEqual((await cancelledEventsResponse.json()).events.map((event:{type:string})=>event.type),['queued','cancelled']);
   console.log('PASS queued audit cancellation event');
   const keyResponse=await page.context().request.post('http://localhost:3000/api/integrations/api-keys',{data:{name:'Visual read-only key',scopes:['audits:read']}});
-  assert.equal(keyResponse.status(),200);
+  assert.equal(keyResponse.status(),201);
   const createdKey=(await keyResponse.json()).key;
   const scopedWrite=await page.context().request.post('http://localhost:3000/api/findings/triage',{
     headers:{authorization:`Bearer ${createdKey.secretKey}`},data:{findingId:randomUUID(),label:'accepted'}
@@ -157,7 +158,7 @@ async function showSignup(page:Page) {
   await showSignup(outsider);
   await outsider.getByLabel('Name').fill('Other account');
   await outsider.getByLabel('Email address').fill(outsiderEmail);
-  await outsider.getByLabel('Password').fill(password);
+  await outsider.getByLabel('Password',{exact:true}).fill(password);
   await outsider.getByRole('button',{name:/Create account/}).click();
   await outsider.waitForURL('**/dashboard',{waitUntil:'domcontentloaded',timeout:60000});
   const [other]=await sql`SELECT id FROM "user" WHERE email=${outsiderEmail}`;

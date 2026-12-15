@@ -55,7 +55,14 @@ export function Stat({ label, value, hint }: { label: ReactNode; value: ReactNod
   return (
     <div className="rounded-lg border border-border bg-surface p-4 shadow-sm">
       <dt className="text-sm text-fg-muted">{label}</dt>
-      <dd className="m-0 mt-1 font-mono text-2xl font-semibold tabular-nums tracking-tight text-fg">{value}</dd>
+      <dd
+        className={cn(
+          "m-0 mt-1 font-semibold tracking-tight text-fg",
+          typeof value === "number" ? "font-mono text-2xl tabular-nums" : "text-xl",
+        )}
+      >
+        {value}
+      </dd>
       {hint && <dd className="m-0 mt-1 text-xs text-fg-muted">{hint}</dd>}
     </div>
   );

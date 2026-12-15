@@ -50,13 +50,13 @@ export function ThemeToggle({ className }: { className?: string }) {
   };
 
   return (
-    <fieldset className={cn("m-0 inline-flex rounded-md border border-border bg-surface-sunken p-0.5", className)}>
+    <fieldset className={cn("m-0 inline-flex min-w-0 rounded-md border border-border bg-surface-sunken p-0.5", className)}>
       <legend className="sr-only">Colour theme</legend>
       {options.map(({ value, label, Icon }) => (
         <label
           key={value}
           className={cn(
-            "relative inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-2.5 text-xs font-semibold text-fg-muted",
+            "relative inline-flex min-h-9 min-w-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-sm px-2 text-xs font-semibold text-fg-muted",
             "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus",
             preference === value && "bg-surface text-fg shadow-sm",
           )}
