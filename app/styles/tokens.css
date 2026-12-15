@@ -1,0 +1,112 @@
+/*
+ * BarrierLens design tokens — single source of truth for colour, type, space, radius, motion.
+ * Every foreground/background pairing used by the UI is contrast-checked by
+ * scripts/verify-design-tokens.mjs (WCAG 2.2: 4.5:1 text, 3:1 non-text UI).
+ * Keep values as 6-digit hex so the checker can read them.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces: warm paper neutrals */
+  --bg: #f7f6f2;
+  --bg-subtle: #efede7;
+  --surface: #ffffff;
+  --surface-raised: #fbfaf7;
+  --surface-sunken: #f1efea;
+  --surface-hover: #ebe8e1;
+  --border: #dedad1;
+  --border-strong: #858073;
+
+  /* Text */
+  --fg: #16181d;
+  --fg-muted: #50555f;
+  --fg-subtle: #646872;
+
+  /* Brand signal: the amber "focus path" */
+  --accent: #f2a93b;
+  --accent-hover: #e3962a;
+  --accent-fg: #1c1203;
+  --accent-text: #8a4d00;
+  --accent-soft: #fcefd9;
+  --focus: #b25e00;
+
+  /* Status (always paired with text or an icon label, never colour alone) */
+  --info-text: #1d5fb8;
+  --info-soft: #e6effb;
+  --info-border: #8fb1e3;
+  --success-text: #1e6b45;
+  --success-soft: #e3f3ea;
+  --success-border: #86c3a3;
+  --warning-text: #8a5300;
+  --warning-soft: #fcf1dc;
+  --warning-border: #dcb46d;
+  --danger-text: #b3261e;
+  --danger-soft: #fce8e6;
+  --danger-border: #e59a94;
+  --danger: #b3261e;
+  --danger-fg: #ffffff;
+
+  --elevation-sm: 0 1px 2px rgb(22 24 29 / 0.06);
+  --elevation-md: 0 6px 24px -8px rgb(22 24 29 / 0.16);
+  --elevation-lg: 0 24px 64px -24px rgb(22 24 29 / 0.28);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0c0e12;
+  --bg-subtle: #111419;
+  --surface: #14171d;
+  --surface-raised: #1b1f26;
+  --surface-sunken: #0f1216;
+  --surface-hover: #242933;
+  --border: #2a2f38;
+  --border-strong: #6a7280;
+
+  --fg: #eceef2;
+  --fg-muted: #a6adb8;
+  --fg-subtle: #959cab;
+
+  --accent: #f5b041;
+  --accent-hover: #ffc261;
+  --accent-fg: #1c1203;
+  --accent-text: #f7bc5c;
+  --accent-soft: #2a2113;
+  --focus: #f7bc5c;
+
+  --info-text: #8cb8ff;
+  --info-soft: #14223a;
+  --info-border: #3a5c94;
+  --success-text: #6fd3a0;
+  --success-soft: #10261c;
+  --success-border: #2e6b4d;
+  --warning-text: #f2c56b;
+  --warning-soft: #2a2010;
+  --warning-border: #7a5d26;
+  --danger-text: #ff8f8a;
+  --danger-soft: #2e1514;
+  --danger-border: #8a3a36;
+  --danger: #e5534b;
+  --danger-fg: #1a0605;
+
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elevation-md: 0 8px 28px -10px rgb(0 0 0 / 0.6);
+  --elevation-lg: 0 28px 80px -24px rgb(0 0 0 / 0.75);
+}
+
+:root {
+  --font-body: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-code: var(--font-geist-mono), ui-monospace, monospace;
+
+  --rounded-sm: 6px;
+  --rounded-md: 10px;
+  --rounded-lg: 16px;
+  --rounded-xl: 24px;
+
+  --motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 360ms;
+}

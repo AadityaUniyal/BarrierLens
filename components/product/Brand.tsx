@@ -1,29 +1,16 @@
 import Link from "next/link";
 
+/** Wordmark with the aperture mark: a focus ring around the point the path passes through. */
 export function Brand() {
   return (
     <Link className="brand" href="/" aria-label="BarrierLens home">
-      <svg
-        width="32"
-        height="32"
-        viewBox="0 0 32 32"
-        fill="none"
-        aria-hidden="true"
-      >
-        <rect x="4" y="4" width="24" height="24" rx="8" stroke="currentColor" />
-        <rect
-          x="9"
-          y="9"
-          width="14"
-          height="14"
-          rx="5"
-          stroke="currentColor"
-          transform="rotate(45 16 16)"
-        />
-        <circle cx="16" cy="16" r="3" fill="#99caff" />
+      <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <circle cx="16" cy="16" r="12.5" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3.5 19 C 9 19, 11 13, 16 13 S 23 19, 28.5 19" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="16" cy="13" r="3" fill="var(--accent)" />
       </svg>
       <span>
-        Barrier<span style={{ color: "var(--accent)" }}>Lens</span>
+        Barrier<span style={{ color: "var(--accent-text)" }}>Lens</span>
       </span>
     </Link>
   );

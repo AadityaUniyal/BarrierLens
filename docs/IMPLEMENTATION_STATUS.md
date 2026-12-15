@@ -76,3 +76,11 @@ The original audit remains the source of the intended final scope. This status f
 - Removed 15 unused npm dependencies (Bedrock admin/S3/STS clients, Strands SDK, transformers.js, isomorphic-git, parse5, Supabase SSR/server, shadcn, cva, cn, tw-animate-css, Base UI, wait-on). `eslint-config-next` now matches Next.js 15, and lint covers all of `components/`.
 - `AuditorCore` still imports the genome, ML-ranking and LLM-router modules. Removing them changes audit behavior, so it waits for the detector benchmark that can show the change does not regress findings.
 - Verified after pruning: TypeScript, lint, production build, 18/18 security tests, and the week 2–5 engine fixture suites.
+
+## Rebuild Phase 2 — design system (15 December 2026)
+
+- Tailwind v3 and the stale "Lorenzo" palette were replaced by Tailwind v4 with semantic tokens (`app/styles/tokens.css`) in warm-light and ink-dark themes. The theme is applied before first paint and follows the system setting by default. Geist Sans and Geist Mono are bundled locally.
+- New `components/ui` kit: Button/ButtonLink, Field/Input/Select/Textarea, Badge, Alert, Card, EmptyState, Dialog (native modal with focus return), Tabs (roving tabindex), ThemeToggle, Kbd, Spinner/Skeleton, and the `FocusPath` identity motif. Live reference at `/design`.
+- All 70 hard-coded colours in the legacy screen CSS now resolve to tokens, so existing screens follow both themes. The legacy CSS sits in a cascade layer below Tailwind.
+- Gates added to CI: token contrast (69 pairings per theme, WCAG 2.2 AA) and an axe run with zero allowed violations on `/`, `/login` and `/design` in both themes, plus dialog/tabs keyboard checks and 360px reflow. All passed locally against the production build, along with the existing public-UI journey check, TypeScript, lint and 18/18 security tests.
+- Not verified: authenticated workspace screens in light theme (they need a signed-in account and database). They use the same tokens, but Phase 3 rebuilds them and must add them to the axe gate.

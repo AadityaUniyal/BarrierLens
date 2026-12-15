@@ -21,3 +21,29 @@ jobs:
       - run: npx tsx scripts/verify-week3-accname-wcag.mjs
       - run: npx tsx scripts/verify-week4-announcement-gaps.mjs
       - run: npx tsx scripts/verify-week5-state-graph.mjs
+
+  ui-accessibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_placeholder
+      BETTER_AUTH_SECRET: ci-placeholder-secret-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Design token contrast (WCAG 2.2 AA, both themes)
+        run: npm run test:tokens
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Start production server
+        run: npx next start -p 3100 &
+      - run: npx --yes wait-on@8 http://localhost:3100/design --timeout 60000
+      - name: axe (zero violations) and keyboard behaviour of UI primitives
+        run: npm run test:a11y
+        env:
+          BASE_URL: http://localhost:3100

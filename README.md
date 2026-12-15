@@ -29,6 +29,7 @@ npm run typecheck
 npm run lint
 npm run test:security   # target policy, auth guard, report integrity, webhook transport
 npm run test:engines    # focus-trap, accessible-name, announcement-gap and state-graph fixture suites
+npm run test:tokens     # WCAG 2.2 AA contrast of every design-token pairing, light and dark
 npm run build
 ```
 
@@ -36,6 +37,7 @@ With the built application running on port 3100:
 
 ```sh
 node scripts/verify-product-foundation.cjs
+BASE_URL=http://localhost:3100 npm run test:a11y   # axe: zero violations, both themes; dialog/tabs keyboard checks; 360px reflow
 ```
 
 The browser check covers the public pages, interactive example, mobile reflow, reduced motion, anonymous access rejection, and nonexistent scorecards. It does not validate authenticated database workflows.
@@ -57,6 +59,7 @@ For a trusted local fixture, set `ALLOW_PRIVATE_TARGETS=true` outside production
 | `lib/barrierlens/engines/` | Detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
 | `lib/barrierlens/worker/` | Postgres job queue: enqueue, lease/heartbeat worker, progress events |
 | `lib/barrierlens/security/` | Target URL policy, auth guard, API key rate limits |
+| `components/ui/` | Accessible UI primitives on semantic tokens; live reference at `/design`, decisions in `docs/DESIGN_SYSTEM.md` |
 | `fixtures/` | HTML fixtures with known barriers used by the engine suites |
 | `supabase/migrations/` | Ordered schema migrations |
 | `backend/` | Optional internal Python service used by experimental ranking modules |
