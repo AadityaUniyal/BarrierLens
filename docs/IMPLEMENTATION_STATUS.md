@@ -69,3 +69,10 @@ This is a partial implementation of the audit, not a market-readiness declaratio
 7. Validate deployment, graceful shutdown, backups/restore, retention/deletion, monitoring, budgets, and support procedures.
 
 The original audit remains the source of the intended final scope. This status file must not be used to mark untested code or unfinished features as complete.
+
+## Rebuild Phase 1 — pruning (15 December 2026)
+
+- Removed 23 API routes that only returned HTTP 410 (including schema setup and HTTP worker ticks), the always-404 scorecard page, 33 library modules no longer reachable from the app, worker, kept scripts or tests, 32 legacy phase/demo scripts, and the stale tier 1–4 E2E suites.
+- Removed 15 unused npm dependencies (Bedrock admin/S3/STS clients, Strands SDK, transformers.js, isomorphic-git, parse5, Supabase SSR/server, shadcn, cva, cn, tw-animate-css, Base UI, wait-on). `eslint-config-next` now matches Next.js 15, and lint covers all of `components/`.
+- `AuditorCore` still imports the genome, ML-ranking and LLM-router modules. Removing them changes audit behavior, so it waits for the detector benchmark that can show the change does not regress findings.
+- Verified after pruning: TypeScript, lint, production build, 18/18 security tests, and the week 2–5 engine fixture suites.

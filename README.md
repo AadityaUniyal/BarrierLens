@@ -15,7 +15,7 @@ npm run dev
 Start the dedicated queue worker in a separate terminal:
 
 ```sh
-node --import tsx scripts/worker.mjs
+npm run worker
 ```
 
 The workspace requires a real account. Create one at `/login`. The landing-page example is explicitly illustrative and works without an account. The studio enqueues a keyboard audit; its job URL can be reopened while the worker runs. Saved runs, findings, and draft reports belong to the authenticated user.
@@ -25,9 +25,10 @@ The optional Python service requires `WORKER_SECRET`. It must stay on a private 
 ## Verification
 
 ```sh
-npx tsc --noEmit
-npx eslint app lib components/product
-node --import tsx --test tests/security/*.test.ts
+npm run typecheck
+npm run lint
+npm run test:security   # target policy, auth guard, report integrity, webhook transport
+npm run test:engines    # focus-trap, accessible-name, announcement-gap and state-graph fixture suites
 npm run build
 ```
 
@@ -37,7 +38,7 @@ With the built application running on port 3100:
 node scripts/verify-product-foundation.cjs
 ```
 
-The browser check covers the public pages, interactive example, mobile reflow, reduced motion, anonymous access rejection, and nonexistent scorecards. It does not validate authenticated database workflows. Existing historical E2E suites contain stale UI expectations and fixture applications; they are not evidence that the current product works end to end.
+The browser check covers the public pages, interactive example, mobile reflow, reduced motion, anonymous access rejection, and nonexistent scorecards. It does not validate authenticated database workflows.
 
 For a standalone, non-persistent CI audit, set an explicit public target:
 
@@ -46,6 +47,21 @@ npm run barrierlens:ci -- --url=https://example.com
 ```
 
 For a trusted local fixture, set `ALLOW_PRIVATE_TARGETS=true` outside production and pass its URL. The CLI will reject a missing target or an invalid effort budget. An effort budget requires a measured comparison baseline; current audits return `effortRatio: null`, so an explicitly requested budget fails as unavailable.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `app/` | Next.js App Router pages and the owner-scoped API (audit enqueue/status/events/cancel, runs, findings, targets, API keys, webhooks, auth, health) |
+| `lib/barrierlens/agent/` | `AuditorCore`: drives Playwright through a keyboard journey and records each step |
+| `lib/barrierlens/engines/` | Detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
+| `lib/barrierlens/worker/` | Postgres job queue: enqueue, lease/heartbeat worker, progress events |
+| `lib/barrierlens/security/` | Target URL policy, auth guard, API key rate limits |
+| `fixtures/` | HTML fixtures with known barriers used by the engine suites |
+| `supabase/migrations/` | Ordered schema migrations |
+| `backend/` | Optional internal Python service used by experimental ranking modules |
+
+Experimental modules that never reached the product (genome transfer, swarm/multi-agent arenas, Merkle ledger, causal certificates, AWS mesh) were removed in the December 2026 pruning; they remain in Git history.
 
 ## Current limits
 
