@@ -2,7 +2,7 @@ name: BarrierLens CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, rebuild]
   pull_request:
     branches: [main]
 
@@ -39,3 +39,31 @@ jobs:
 
       - name: Security and report regression tests
         run: npx tsx --test tests/security/*.test.ts
+
+  container-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the deployable image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: barrierlens:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Worker runtime launches Chromium as the unprivileged user
+        run: |
+          docker run --rm barrierlens:ci node -e "require('playwright').chromium.launch({args:['--no-sandbox']}).then(async b=>{const p=await b.newPage();await p.setContent('<button>ok</button>');await p.keyboard.press('Tab');console.log('focused:',await p.evaluate(()=>document.activeElement.textContent));await b.close()})"
+          docker run --rm barrierlens:ci node --import tsx -e "import('./lib/barrierlens/worker/job-runner.ts').then(m=>console.log('worker module exports:',Object.keys(m).join(', ')))"
+      - name: Web server starts and fails closed without a database
+        run: |
+          docker run -d --name web -p 3000:3000 -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" barrierlens:ci
+          for i in $(seq 1 40); do curl -sf -o /dev/null http://127.0.0.1:3000/ && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/health)" = 503
+          echo "web: / 200, /api/health 503 (no database configured)"
+      - if: failure()
+        run: docker logs web || true

@@ -468,7 +468,8 @@ export class AuditorCore {
           stepIdx: 0,
           persona,
           kind: 'low_kendall_tau',
-          trustTier: 'proven',
+          // Heuristic: DOM order against box position, not an observed Tab walk, and not benchmarked.
+          trustTier: 'suspected',
           wcagRules: ['WCAG 1.3.2 Meaningful Sequence', 'WCAG 2.4.3 Focus Order'],
           severity: impact.severity,
           severityScore: impact.score,
@@ -588,7 +589,8 @@ export class AuditorCore {
               runId,
               stepIdx: 0,
               kind: 'misleading_accessible_name',
-              trustTier: 'proven',
+              // Keyword heuristic over the markup; reported for review, not as measured evidence.
+              trustTier: 'suspected',
               wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 1.1.1 Non-text Content'],
               severity: impact.severity,
               severityScore: impact.score,

@@ -1,0 +1,80 @@
+name: BarrierLens Action self-test
+
+# Runs the repository's own action (uses: ./) against labelled benchmark pages and checks its verdicts:
+# barrier pages must fail, accessible controls must pass, and a baseline must suppress known findings.
+on:
+  push:
+    branches: [main, rebuild]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Serve the benchmark pages
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory benchmark/cases >/tmp/pages.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8765/trap-editor-tab.html >/dev/null && exit 0; sleep 0.5; done
+          echo "page server did not start" >&2; exit 1
+
+      - name: Barrier pages (expected to fail)
+        id: barriers
+        continue-on-error: true
+        uses: ./
+        with:
+          urls: |
+            http://127.0.0.1:8765/trap-editor-tab.html
+            http://127.0.0.1:8765/unreachable-div-button.html
+            http://127.0.0.1:8765/silent-form-error.html
+          report-dir: reports/barriers
+
+      - name: Accessible controls (expected to pass)
+        id: controls
+        uses: ./
+        with:
+          urls: |
+            http://127.0.0.1:8765/control-accessible-dialog.html
+            http://127.0.0.1:8765/control-named-controls.html
+            http://127.0.0.1:8765/control-roving-widgets.html
+          report-dir: reports/controls
+
+      - name: Barrier pages against their own baseline (expected to pass)
+        id: baseline
+        uses: ./
+        with:
+          urls: |
+            http://127.0.0.1:8765/trap-editor-tab.html
+            http://127.0.0.1:8765/unreachable-div-button.html
+            http://127.0.0.1:8765/silent-form-error.html
+          baseline: reports/barriers/report.json
+          report-dir: reports/baseline
+
+      - name: Check verdicts
+        env:
+          BARRIERS_OUTCOME: ${{ steps.barriers.outcome }}
+          BARRIERS_PASSED: ${{ steps.barriers.outputs.passed }}
+          BARRIERS_BLOCKING: ${{ steps.barriers.outputs.blocking }}
+          CONTROLS_PASSED: ${{ steps.controls.outputs.passed }}
+          BASELINE_PASSED: ${{ steps.baseline.outputs.passed }}
+        run: |
+          echo "barriers: outcome=$BARRIERS_OUTCOME passed=$BARRIERS_PASSED blocking=$BARRIERS_BLOCKING"
+          echo "controls: passed=$CONTROLS_PASSED  baseline: passed=$BASELINE_PASSED"
+          test "$BARRIERS_OUTCOME" = failure
+          test "$BARRIERS_PASSED" = false
+          test "$BARRIERS_BLOCKING" -ge 3
+          test "$CONTROLS_PASSED" = true
+          test "$BASELINE_PASSED" = true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: barrierlens-action-selftest
+          path: reports/

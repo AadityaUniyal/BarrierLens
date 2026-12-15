@@ -1,5 +1,8 @@
 services:
+  # Optional model backend (local ranker/SLM). Start it with `docker compose --profile ml up`.
+  # Not needed when BARRIERLENS_AGENT_POLICY=rules; the app falls back when it is absent.
   ml-backend:
+    profiles: [ml]
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -48,10 +51,8 @@ services:
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - AWS_S3_BUCKET=${AWS_S3_BUCKET:-barrierlens-audit-artifacts-us-east-1}
       - ALLOW_PRIVATE_TARGETS=false
-    depends_on:
-      - ml-backend
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -80,6 +81,8 @@ services:
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - AWS_S3_BUCKET=${AWS_S3_BUCKET:-barrierlens-audit-artifacts-us-east-1}
       - ALLOW_PRIVATE_TARGETS=false
+      - BARRIERLENS_AGENT_POLICY=${BARRIERLENS_AGENT_POLICY:-}
+    healthcheck:
+      disable: true
     depends_on:
       - web
-      - ml-backend

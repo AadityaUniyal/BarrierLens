@@ -31,7 +31,7 @@ The workspace requires a real account. Create one at `/login`. The landing-page 
 
 Old `/dashboard/studio`, `/issues`, `/compliance` and `/fixes` links redirect to their replacements.
 
-The optional Python service requires `WORKER_SECRET`. It must stay on a private network. Docker Compose requires the same worker secret and exposes only the web service to the host.
+The optional Python service requires `WORKER_SECRET` and must stay on a private network. In Docker Compose it is an opt-in profile (`--profile ml`); the web and worker services run without it. Deployment, the image and the environment contract: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Verification
 
@@ -41,7 +41,7 @@ npm run lint
 npm run test:security   # target policy, auth guard, report integrity, webhook transport
 npm run test:engines    # focus-trap, accessible-name, announcement-gap and state-graph fixture suites
 npm run test:tokens     # WCAG 2.2 AA contrast of every design-token pairing, light and dark
-npm run test:unit       # run diff, focus-cycle rule, reproduction scripts
+npm run test:unit       # run diff, focus-cycle rule, reproduction scripts, CI gate policy
 npm run bench           # detector precision/recall on the labelled corpus (see docs/BENCHMARK.md)
 npm run build
 ```
@@ -55,13 +55,28 @@ BASE_URL=http://localhost:3100 npm run test:a11y   # axe: zero violations, both 
 
 The browser check covers the public pages, interactive example, mobile reflow, reduced motion, anonymous access rejection, and nonexistent scorecards. It does not validate authenticated database workflows.
 
-For a standalone, non-persistent CI audit, set an explicit public target:
+## Use it in CI (GitHub Action)
 
-```sh
-npm run barrierlens:ci -- --url=https://example.com
+The repository is also a GitHub Action. It audits the pages you list in headless Chromium, with no
+database or API keys, and fails the check on barriers at or above a severity and evidence threshold.
+It writes a job summary, JUnit XML, a JSON report and, optionally, one pull request comment that is
+updated in place. With a `baseline` report, only new findings can fail.
+
+```yaml
+- uses: AadityaUniyal/BarrierLens@<commit-sha-or-tag>
+  with:
+    urls: |
+      http://localhost:3000/
+      http://localhost:3000/checkout
 ```
 
-For a trusted local fixture, set `ALLOW_PRIVATE_TARGETS=true` outside production and pass its URL. The CLI will reject a missing target or an invalid effort budget. An effort budget requires a measured comparison baseline; current audits return `effortRatio: null`, so an explicitly requested budget fails as unavailable.
+A self-test workflow runs the action against the labelled pages on every push: barrier pages must fail,
+accessible controls must pass, and a baseline must suppress known findings. Inputs, evidence tiers and
+limits are in [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md). The same gate runs locally:
+
+```sh
+ALLOW_PRIVATE_TARGETS=true BARRIERLENS_AGENT_POLICY=rules npm run barrierlens:ci -- --url=http://127.0.0.1:8765/trap-editor-tab.html
+```
 
 ## Detector accuracy
 
@@ -81,6 +96,8 @@ if any category's F1 drops below 0.8. Method, held-out results and limits:
 | `app/` | Next.js App Router pages and the owner-scoped API (audit enqueue/status/events/cancel, runs, findings, targets, API keys, webhooks, auth, health) |
 | `lib/barrierlens/agent/` | `AuditorCore`: drives Playwright through a keyboard journey and records each step |
 | `benchmark/` | Labelled corpus (`cases/`, `manifest.json`) and recorded results |
+| `action.yml`, `lib/barrierlens/ci/`, `scripts/barrierlens-ci.ts` | GitHub Action, gate policy and reports (summary, JUnit, JSON, PR comment) |
+| `Dockerfile`, `docker-compose.yml` | One image for the web and worker processes; see `docs/DEPLOYMENT.md` |
 | `lib/barrierlens/engines/` | Deterministic keyboard sweep and detectors: focus graph (keyboard traps), accessible-name provenance, announcement gaps, state graph, static WCAG checks |
 | `lib/barrierlens/worker/` | Postgres job queue: enqueue, lease/heartbeat worker, progress events |
 | `lib/barrierlens/security/` | Target URL policy, auth guard, API key rate limits |

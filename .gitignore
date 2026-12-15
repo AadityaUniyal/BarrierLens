@@ -60,3 +60,6 @@ test-results/
 .vercel
 .env*
 benchmark/results/rules.json
+
+# BarrierLens CI reports
+barrierlens-report/

@@ -1,0 +1,112 @@
+name: BarrierLens keyboard audit
+description: Walk pages with the keyboard in a real browser and fail the check on traps, unreachable controls, missing names and silent changes.
+author: AadityaUniyal
+branding:
+  icon: navigation
+  color: blue
+
+inputs:
+  urls:
+    description: Pages to audit, one per line or comma separated. Usually a preview deployment or a server started earlier in the job.
+    required: true
+  goal:
+    description: Journey goal given to the agent on each page.
+    default: Reach and operate every control on the page with the keyboard alone
+  max-steps:
+    description: Agent steps per page after the deterministic sweep (1-12).
+    default: '6'
+  fail-on:
+    description: Lowest severity that fails the check (critical, high, medium, low, none).
+    default: high
+  min-trust:
+    description: Weakest evidence that can fail the check (proven, observed, suspected). Suspected findings are model or heuristic judgements.
+    default: observed
+  require-goal:
+    description: Also fail when the agent reports the goal as not completed.
+    default: 'false'
+  baseline:
+    description: Path to an earlier report.json. When it exists, only findings absent from it can fail the check.
+    default: ''
+  policy:
+    description: "rules: deterministic, no model calls or keys (the benchmarked mode). configured: use the model providers set in the job's environment."
+    default: rules
+  comment:
+    description: "Create or update one pull request comment with the report. Needs `pull-requests: write`."
+    default: 'false'
+  github-token:
+    description: Token used for the pull request comment.
+    default: ${{ github.token }}
+  allow-private-targets:
+    description: Allow localhost and private addresses, so pages served inside the job can be audited. The runner is yours, so this is on by default.
+    default: 'true'
+  report-dir:
+    description: Directory for report.json, junit.xml and summary.md, relative to the workspace.
+    default: barrierlens-report
+
+outputs:
+  passed:
+    description: "'true' when the check passed."
+    value: ${{ steps.audit.outputs.passed }}
+  findings:
+    description: Number of findings across all pages.
+    value: ${{ steps.audit.outputs.findings }}
+  blocking:
+    description: Number of findings that failed the check.
+    value: ${{ steps.audit.outputs.blocking }}
+  report:
+    description: Absolute path of report.json.
+    value: ${{ steps.audit.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Install BarrierLens
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ ! -x node_modules/.bin/tsx ]; then
+          npm ci --omit=dev --no-audit --no-fund --loglevel=error
+        fi
+        echo "PLAYWRIGHT_VERSION=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_ENV"
+
+    - name: Cache Chromium
+      id: browser-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: barrierlens-chromium-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+    - name: Install Chromium
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ "${{ steps.browser-cache.outputs.cache-hit }}" = "true" ]; then
+          npx playwright install-deps chromium
+        else
+          npx playwright install --with-deps chromium
+        fi
+
+    - name: Audit
+      id: audit
+      shell: bash
+      env:
+        BARRIERLENS_URLS: ${{ inputs.urls }}
+        BARRIERLENS_GOAL: ${{ inputs.goal }}
+        BARRIERLENS_MAX_STEPS: ${{ inputs.max-steps }}
+        BARRIERLENS_FAIL_ON: ${{ inputs.fail-on }}
+        BARRIERLENS_MIN_TRUST: ${{ inputs.min-trust }}
+        BARRIERLENS_REQUIRE_GOAL: ${{ inputs.require-goal }}
+        BARRIERLENS_BASELINE: ${{ inputs.baseline }}
+        BARRIERLENS_COMMENT: ${{ inputs.comment }}
+        BARRIERLENS_JSON_OUT: ${{ inputs.report-dir }}/report.json
+        BARRIERLENS_JUNIT_OUT: ${{ inputs.report-dir }}/junit.xml
+        BARRIERLENS_AGENT_POLICY: ${{ inputs.policy == 'configured' && '' || 'rules' }}
+        ALLOW_PRIVATE_TARGETS: ${{ inputs.allow-private-targets }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        # Resolve imports against BarrierLens's own config, not the calling repository's.
+        TSX_TSCONFIG_PATH: ${{ github.action_path }}/tsconfig.json
+      run: '"$GITHUB_ACTION_PATH/node_modules/.bin/tsx" "$GITHUB_ACTION_PATH/scripts/barrierlens-ci.ts"'
