@@ -18,11 +18,11 @@ async function main() {
     const [counts] = await sql`
       SELECT
         (SELECT COUNT(*)::int FROM runs WHERE id=${runId}) AS runs,
-        (SELECT COUNT(*)::int FROM audit_trajectories WHERE run_id=${runId}) AS trajectories
+        (SELECT COUNT(*)::int FROM findings WHERE run_id=${runId}) AS findings
     `;
     assert.equal(counts.runs, 0);
-    assert.equal(counts.trajectories, 0);
-    console.log('PASS local audit returned evidence without ownerless run or trajectory rows');
+    assert.equal(counts.findings, 0);
+    console.log('PASS local audit returned evidence without saving an ownerless run');
   } finally {
     await sql`DELETE FROM runs WHERE id=${runId}`.catch(() => {});
     await sql.end({timeout: 1});

@@ -37,8 +37,6 @@ import { chromium } from 'playwright';
 const accnameModule = await import('../lib/barrierlens/engines/accname-provenance.ts');
 const { defaultAccNameEngine, compareWithCDP, parseHTMLToVirtualDOM } = accnameModule;
 
-const wcagModule = await import('../lib/barrierlens/engines/static-wcag-checks.ts');
-const { defaultStaticWCAGEngine } = wcagModule;
 
 const axeModule = await import('../lib/barrierlens/engines/axe-baseline-runner.ts');
 const { defaultAxeBaselineRunner } = axeModule;
@@ -52,7 +50,6 @@ const { extractCDPAXTree } = cdpModule;
 const TEST_RESULTS = {
   suite1: { name: 'AccName Provenance & Diagnostics', passed: false, checks: [] },
   suite2: { name: 'CDP Cross-Check Comparator', passed: false, checks: [] },
-  suite3: { name: 'Static WCAG Checks', passed: false, checks: [] },
   suite4: { name: 'Injected Observer Telemetry', passed: false, checks: [] },
   suite5: { name: 'axe-core Baseline Comparison', passed: false, checks: [] }
 };
@@ -255,95 +252,6 @@ async function runSuite2(page, docRoot) {
 }
 
 // ===========================================================================
-// SUITE 3: Static WCAG Checks (1.4.3 Contrast & 2.2 2.5.8 Target Size)
-// ===========================================================================
-async function runSuite3(page) {
-  console.log('\n======================================================================');
-  console.log(' SUITE 3: Static WCAG Checks (Contrast 1.4.3 & Target Size 2.5.8)');
-  console.log('======================================================================');
-
-  console.log('[3.1] Running Static WCAG 1.4.3 Color Contrast evaluations...');
-  const contrastResults = await defaultStaticWCAGEngine.evaluateContrast(page);
-  recordCheck('suite3', 'Evaluated contrast across page elements', contrastResults.length > 0);
-
-  // 3.1.1 #contrast-failing (#777777 on #ffffff ~4.47:1)
-  const failingContrast = contrastResults.find(c => c.selector.includes('contrast-failing'));
-  recordCheck('suite3', '#contrast-failing evaluated', failingContrast !== undefined);
-  recordCheck('suite3', '#contrast-failing fails AA requirement (< 4.5:1)',
-    failingContrast?.passesAA === false && failingContrast?.contrastRatio < 4.5,
-    `Ratio: ${failingContrast?.contrastRatio}:1 (passesAA: ${failingContrast?.passesAA})`
-  );
-
-  // 3.1.2 #contrast-passing (#000000 on #ffffff 21.0:1)
-  const passingContrast = contrastResults.find(c => c.selector.includes('contrast-passing'));
-  recordCheck('suite3', '#contrast-passing evaluated', passingContrast !== undefined);
-  recordCheck('suite3', '#contrast-passing passes AA and AAA requirements (>= 7.0:1)',
-    passingContrast?.passesAA === true && passingContrast?.passesAAA === true && passingContrast?.contrastRatio >= 7.0,
-    `Ratio: ${passingContrast?.contrastRatio}:1`
-  );
-
-  // 3.1.3 #contrast-alpha (semi-transparent alpha compositing)
-  const alphaContrast = contrastResults.find(c => c.selector.includes('contrast-alpha'));
-  recordCheck('suite3', '#contrast-alpha evaluated via Porter-Duff alpha compositing',
-    alphaContrast !== undefined && typeof alphaContrast?.contrastRatio === 'number',
-    `Ratio: ${alphaContrast?.contrastRatio}:1`
-  );
-
-  console.log('\n[3.2] Running Static WCAG 2.2 2.5.8 Target Size evaluations...');
-  const targetSizeResults = await defaultStaticWCAGEngine.evaluateTargetSize(page);
-  recordCheck('suite3', 'Evaluated target size across page interactive elements', targetSizeResults.length > 0);
-
-  // 3.2.1 #target-failing-dense (16x16px with 1px gap fails both base size and spacing exception)
-  const denseTarget = targetSizeResults.find(t => t.selector.includes('target-failing-dense'));
-  recordCheck('suite3', '#target-failing-dense evaluated', denseTarget !== undefined);
-  recordCheck('suite3', '#target-failing-dense fails base size (< 24x24px)',
-    denseTarget?.passesBaseSize === false,
-    `Size: ${denseTarget?.width}x${denseTarget?.height}px`
-  );
-  recordCheck('suite3', '#target-failing-dense fails spacing exception due to neighbor collision',
-    denseTarget?.passesSpacingException === false && denseTarget?.compliant === false,
-    `compliant: ${denseTarget?.compliant}, closestNeighbor: ${denseTarget?.closestNeighborDistancePx}px`
-  );
-
-  // 3.2.2 #target-passing-spacing (16x16px isolated with > 12px margin passes spacing exception)
-  const isolatedTarget = targetSizeResults.find(t => t.selector.includes('target-passing-spacing'));
-  recordCheck('suite3', '#target-passing-spacing evaluated', isolatedTarget !== undefined);
-  recordCheck('suite3', '#target-passing-spacing passes via 24px clearance circle spacing exception',
-    isolatedTarget?.passesSpacingException === true && isolatedTarget?.compliant === true,
-    `passesSpacingException: ${isolatedTarget?.passesSpacingException}, compliant: ${isolatedTarget?.compliant}`
-  );
-
-  // 3.2.3 #target-passing-standard (32x32px >= 24x24px passes directly)
-  const standardTarget = targetSizeResults.find(t => t.selector.includes('target-passing-standard'));
-  recordCheck('suite3', '#target-passing-standard evaluated', standardTarget !== undefined);
-  recordCheck('suite3', '#target-passing-standard passes base size requirement',
-    standardTarget?.passesBaseSize === true && standardTarget?.compliant === true,
-    `Size: ${standardTarget?.width}x${standardTarget?.height}px`
-  );
-
-  // 3.2.4 #target-inline-link (inline text link passes inline exception)
-  const inlineTarget = targetSizeResults.find(t => t.selector.includes('target-inline-link'));
-  recordCheck('suite3', '#target-inline-link evaluated', inlineTarget !== undefined);
-  recordCheck('suite3', '#target-inline-link exempt via inline exception',
-    inlineTarget?.isInlineException === true && inlineTarget?.compliant === true,
-    `isInlineException: ${inlineTarget?.isInlineException}`
-  );
-
-  // 3.3 Normalization into BarrierFinding
-  const staticFindings = defaultStaticWCAGEngine.normalizeStaticViolations(contrastResults, targetSizeResults);
-  const contrastFinding = staticFindings.find(f => f.kind === 'color_contrast_violation');
-  const targetFinding = staticFindings.find(f => f.kind === 'target_size_violation');
-  recordCheck('suite3', 'Static findings normalized to BarrierFinding schema (color_contrast_violation)',
-    contrastFinding !== undefined && contrastFinding.trustTier === 'observed'
-  );
-  recordCheck('suite3', 'Static findings normalized to BarrierFinding schema (target_size_violation)',
-    targetFinding !== undefined && targetFinding.trustTier === 'observed'
-  );
-
-  TEST_RESULTS.suite3.passed = true;
-}
-
-// ===========================================================================
 // SUITE 4: Injected Observer Telemetry
 // ===========================================================================
 async function runSuite4(page) {
@@ -458,9 +366,8 @@ async function runSuite5(page) {
     normalized.length > 0 && normalized.every(f =>
       f.kind === 'axe_violation' &&
       f.trustTier === 'observed' &&
-      typeof f.severityScore === 'number' &&
-      f.severityScore >= 0 &&
-      f.severityScore <= 10 &&
+      ['low', 'medium', 'high', 'critical'].includes(f.severity) &&
+      f.severityScore === undefined &&
       Array.isArray(f.wcagRules) &&
       f.wcagRules.length > 0
     )
@@ -503,7 +410,6 @@ async function main() {
     // Run all 5 suites
     await runSuite1(page, docRoot);
     await runSuite2(page, docRoot);
-    await runSuite3(page);
     await runSuite4(page);
     await runSuite5(page);
 

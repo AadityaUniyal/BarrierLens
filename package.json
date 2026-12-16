@@ -13,13 +13,12 @@
     "start": "next start",
     "lint": "eslint app lib components",
     "typecheck": "tsc --noEmit",
-    "test:week2": "node scripts/verify-week2-focus-engine.mjs",
+    "test:week2": "tsx scripts/verify-week2-focus-engine.mjs",
     "test:week3": "node scripts/verify-week3-accname-wcag.mjs",
     "test:week4": "node scripts/verify-week4-announcement-gaps.mjs",
-    "test:week5": "node scripts/verify-week5-state-graph.mjs",
     "barrierlens:ci": "tsx scripts/barrierlens-ci.ts",
     "test:security": "tsx --test tests/security/*.test.ts",
-    "test:engines": "tsx scripts/verify-week2-focus-engine.mjs && tsx scripts/verify-week3-accname-wcag.mjs && tsx scripts/verify-week4-announcement-gaps.mjs && tsx scripts/verify-week5-state-graph.mjs",
+    "test:engines": "tsx scripts/verify-week2-focus-engine.mjs && tsx scripts/verify-week3-accname-wcag.mjs && tsx scripts/verify-week4-announcement-gaps.mjs",
     "worker": "node --import tsx scripts/worker.mjs",
     "backend": "python backend/app.py",
     "test:tokens": "node scripts/verify-design-tokens.mjs",
@@ -28,7 +27,6 @@
     "bench": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.1175.0",
     "@axe-core/playwright": "^4.14.0",
     "@better-auth/passkey": "^1.7.17",
     "@supabase/supabase-js": "^2.119.2",

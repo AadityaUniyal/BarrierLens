@@ -34,12 +34,12 @@ function run(findings: BarrierFinding[], over: Partial<AuditRun> = {}): AuditRun
     effortRatio: null,
     steps: [{ idx: 0, actionType: 'press_key', key: 'Tab' } as AuditRun['steps'][number]],
     findings,
-    tierMix: { tier0Rules: 1, tier1Ranker: 0, tier2Groq: 0, tier3Gemini: 0 },
+    tierMix: { rules: 1 },
     ...over,
   };
 }
 
-const defaults: GateOptions = { failOn: 'high', minTrust: 'observed', requireGoal: false };
+const defaults: GateOptions = { failOn: 'high', minTrust: 'observed' };
 
 test('severity and evidence thresholds decide what blocks', () => {
   assert.equal(isBlocking(finding({ severity: 'high' }), defaults), true);
@@ -58,14 +58,10 @@ test('option parsing rejects unknown values', () => {
   assert.throws(() => parseTrust('certain'));
 });
 
-test('a failed audit always fails the check; goal completion only when required', () => {
+test('a failed audit always fails the check', () => {
   const failed = evaluateGate([{ url: 'http://localhost/a', error: 'navigation timeout' }], defaults);
   assert.equal(failed.passed, false);
   assert.match(failed.reasons[0], /did not run/);
-
-  const missedGoal = [{ url: 'http://localhost/', run: run([], { taskSuccess: false }) }];
-  assert.equal(evaluateGate(missedGoal, defaults).passed, true);
-  assert.equal(evaluateGate(missedGoal, { ...defaults, requireGoal: true }).passed, false);
 });
 
 test('with a baseline only new findings can fail, and resolved ones are counted', () => {

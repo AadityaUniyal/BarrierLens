@@ -4,9 +4,8 @@
 against the labelled pages in `benchmark/cases/` and scores every finding against ground truth.
 
 ```
-npm run bench -- --repeats=3                 # all cases, reproducible rules policy
+npm run bench -- --repeats=3                 # all cases
 npm run bench -- --split=holdout             # only the held-out cases
-npm run bench -- --policy=configured         # use whatever model keys are configured
 npm run bench -- --repeats=1 --fail-under=0.8   # CI gate
 ```
 
@@ -24,9 +23,8 @@ npm run bench -- --repeats=1 --fail-under=0.8   # CI gate
   names (4.1.2), silent state changes (4.1.3). axe-core findings are reported but not scored here.
 - **Stability.** Each case runs `--repeats` times; a case is stable when every repeat produces
   the same scored outcome.
-- **Policy.** `rules` (default) makes no model calls, so results are reproducible and the corpus is
-  never sent to a third party. `configured` measures the production configuration, including
-  model variance.
+- **Determinism.** The pipeline makes no model calls, so results are reproducible and the corpus is
+  never sent to a third party.
 - **Splits.** `dev` cases were used while fixing detectors. `holdout` cases were written after
   those fixes and scored once before any further change.
 
@@ -74,6 +72,12 @@ walked. It withheld both held-out unreachable findings (recall 0.50) until the r
 "settled into a cycle, or passed the end of the document twice". The corpus caught it before it
 shipped.
 
+After Phase 6 removed the model-backed parts (the LLM router, the action ranker, the "conformal"
+severity score) and made the observation walk a fixed key policy, the scored results are unchanged:
+19/19 cases stable over 3 repeats, the same counts as the Phase 5 table above, 809 s
+(`benchmark/results/rules-phase6.json`). The old rules mode still used a hand-weighted ranker that
+sometimes chose Enter or typed text; replacing it changed no scored outcome on this corpus.
+
 ## What changed, and why
 
 | Error | Root cause | Fix |
@@ -115,4 +119,3 @@ listed in the table above.
 - The sweep covers the page as loaded. Traps that appear later in a journey are found only when
   they are inside an open dialog.
 - Silent-change detection still depends on the journey exercising the change.
-- Variance under `--policy=configured` (model-driven exploration) is not yet measured here.

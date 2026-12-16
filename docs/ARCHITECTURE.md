@@ -34,7 +34,7 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
    page, and the worker does not retry.
 2. **Observer.** A script injected before page scripts run records DOM mutations, live-region
    announcements and focus changes (`cdp/observer-script.ts`).
-3. **Deterministic keyboard sweep** (`engines/keyboard-sweep.ts`), before the agent acts:
+3. **Deterministic keyboard sweep** (`engines/keyboard-sweep.ts`), before the observation walk:
    - Walk the page with Tab, Shift+Tab and arrow keys to build a focus graph
      (`engines/focus-graph.ts`).
    - **Traps:** find strongly connected components (Tarjan) of the Tab and Shift+Tab edges. A
@@ -50,12 +50,11 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
      tabindex group and of radio groups are excluded, because they are reached with arrow keys.
 4. **Static checks.** axe-core runs as a baseline, and controls with an empty computed accessible
    name are reported.
-5. **Agent journey.** Up to `maxSteps` steps toward the goal.
-   - Each action is chosen by `agent/llm-router.ts`.
-   - With `BARRIERLENS_AGENT_POLICY=rules`, a fixed rule set chooses every action, with no model
-     calls. This is the mode used by CI, the GitHub Action and the benchmark.
-   - Otherwise the router tries, in order: a local model server, Amazon Bedrock, Groq, Gemini, then the
-     rules. Each tier is skipped when it is not configured.
+5. **Observation walk.** Up to `maxSteps` key presses chosen by a fixed policy
+   (`agent/keyboard-walk.ts`): Tab forward, Enter on a focused button, and Escape after three Tabs in a
+   row. The same page always gets the same presses, so runs can be reproduced and compared. No model
+   is called. The walk exists to trigger state changes; the goal text is stored with the run as a note
+   and does not steer the walk.
    - After each step:
      - an open dialog is probed for Tab containment and for whether Escape or a close control
        releases focus;
@@ -70,9 +69,21 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
 |---|---|---|
 | proven | Reproducible from page load with a recorded key sequence, or read directly from the browser | keyboard traps (focus cycles and dialogs with no way out); empty computed names |
 | observed | Measured in the browser during the run | unreachable controls; silent changes; axe-core violations |
-| suspected | Heuristic or model judgement | focus order compared with layout position (Kendall τ); icon-keyword name check |
+| suspected | Heuristic judgement | focus order compared with layout position (Kendall τ); icon-keyword name check |
 
 Only *observed* and *proven* findings can fail a CI check by default (`lib/barrierlens/ci/gate.ts`).
+
+## Severity
+
+Severity is a fixed rule per finding kind (`engines/severity.ts`), not a model score:
+
+| Severity | Rule | Kinds |
+|---|---|---|
+| critical | The keyboard user cannot continue | keyboard trap |
+| high | A control, message or meaning is unavailable | unreachable control, silent change, misleading name |
+| medium | Usable but harder | empty name, focus order heuristic |
+
+axe-core findings keep axe's own impact rating.
 
 ## Reports and comparison
 

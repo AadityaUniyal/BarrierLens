@@ -12,7 +12,6 @@
  *   --max-steps        [BARRIERLENS_MAX_STEPS]   agent steps per page, 1-12 (default 6)
  *   --fail-on          [BARRIERLENS_FAIL_ON]     critical | high | medium | low | none (default high)
  *   --min-trust        [BARRIERLENS_MIN_TRUST]   proven | observed | suspected (default observed)
- *   --require-goal     [BARRIERLENS_REQUIRE_GOAL=true]  also fail when the goal is not completed
  *   --baseline         [BARRIERLENS_BASELINE]    earlier JSON report; only new findings can fail
  *   --json-out         [BARRIERLENS_JSON_OUT]    default barrierlens-report/report.json
  *   --junit-out        [BARRIERLENS_JUNIT_OUT]   default barrierlens-report/junit.xml
@@ -115,7 +114,6 @@ async function main() {
   const options: GateOptions = {
     failOn: parseThreshold(flag(argv, 'fail-on') ?? env.BARRIERLENS_FAIL_ON),
     minTrust: parseTrust(flag(argv, 'min-trust') ?? env.BARRIERLENS_MIN_TRUST),
-    requireGoal: bool(argv, 'require-goal', env.BARRIERLENS_REQUIRE_GOAL),
     baseline: baselineFile && fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : undefined,
   };
   if (baselineFile && !options.baseline) console.warn(`[barrierlens] Baseline ${baselineFile} not found; every finding counts as new.`);
@@ -147,7 +145,7 @@ async function main() {
     generatedAt: new Date().toISOString(),
     passed: gate.passed,
     reasons: gate.reasons,
-    options: { failOn: options.failOn, minTrust: options.minTrust, requireGoal: options.requireGoal, goal, maxSteps, baseline: options.baseline ? baselineFile! : null },
+    options: { failOn: options.failOn, minTrust: options.minTrust, goal, maxSteps, baseline: options.baseline ? baselineFile! : null },
     results,
   };
   writeFile(jsonOut, JSON.stringify(report, null, 2));

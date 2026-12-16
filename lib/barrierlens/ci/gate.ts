@@ -15,7 +15,6 @@ export interface GateOptions {
   /** Weakest evidence that may fail the check. `observed` keeps model-suspected findings advisory. */
   minTrust: TrustTier;
   /** Also fail when the agent reports the stated goal as not completed. Off by default: that verdict is a judgement, not a detector result. */
-  requireGoal: boolean;
   /** Findings from an earlier run per URL. When given, only findings absent from it can fail the check. */
   baseline?: Record<string, BarrierFinding[]>;
 }
@@ -99,7 +98,6 @@ export function evaluateGate(results: PageResult[], options: GateOptions): GateR
       const kinds = [...new Set(blocking.map((f) => f.kind))].join(', ');
       reasons.push(`${result.url}: ${blocking.length} ${known ? 'new ' : ''}blocking finding${blocking.length === 1 ? '' : 's'} (${kinds}).`);
     }
-    if (options.requireGoal && !result.run.taskSuccess) reasons.push(`${result.url}: the agent did not complete the goal "${result.run.goal}".`);
     return { url: result.url, goalMet: result.run.taskSuccess, findings, blocking, known, resolvedCount };
   });
   return { passed: reasons.length === 0, reasons, pages };

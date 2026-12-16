@@ -40,9 +40,7 @@ build step only. CI (`container-image` job in `.github/workflows/ci.yml`) checks
 | `BETTER_AUTH_URL` | ✓ | | Public origin, for example `https://barrierlens.example.org` |
 | `AUTH_RP_ID` | ✓ | | Passkey relying-party ID: the public host name |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | ✓ | ✓ | Use these names at runtime. `NEXT_PUBLIC_*` values are fixed when the image is built |
-| `BARRIERLENS_AGENT_POLICY` | | ✓ | `rules` for the deterministic, benchmarked agent with no model calls |
-| `GROQ_API_KEY`, `GEMINI_API_KEY`, AWS keys | | optional | Model providers for the default policy |
-| `PYTHON_BACKEND_URL`, `WORKER_SECRET` | | optional | Only with the optional ML backend (`docker compose --profile ml`) |
+| `WORKER_SECRET` | optional | | Lets an internal caller authenticate to the API |
 | `BROWSER_WS_ENDPOINT` | | optional | Use a remote browser instead of the bundled Chromium |
 | `ALLOW_PRIVATE_TARGETS` | | | Leave unset. Production ignores it anyway |
 

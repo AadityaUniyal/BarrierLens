@@ -2,11 +2,9 @@
  * Detector benchmark: runs the real AuditorCore pipeline against the labelled pages in
  * benchmark/cases and scores each finding against the element marked data-bench="<id>".
  *
- *   npx tsx scripts/benchmark.ts [--repeats=3] [--policy=rules|configured] [--split=dev|holdout] [--case=substring] [--label=name]
+ *   npx tsx scripts/benchmark.ts [--repeats=3] [--split=dev|holdout] [--case=substring] [--label=name]
  *
- * --policy=rules (default) makes no model calls, so results are reproducible.
  * --fail-under=0.8 exits non-zero if any labelled category's F1 falls below the threshold (CI gate).
- * --policy=configured uses whatever model keys are configured, as production does.
  */
 import http from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -20,13 +18,13 @@ const args = Object.fromEntries(
   }),
 );
 const repeats = Math.max(1, Number(args.repeats ?? 3));
-const policy = args.policy === 'configured' ? 'configured' : 'rules';
+// Every audit uses the fixed key policy, so results are reproducible.
+const policy = 'rules';
 const caseFilter = args.case as string | undefined;
 const split = args.split as string | undefined;
 const maxSteps = Number(args.steps ?? 15);
 
 process.env.ALLOW_PRIVATE_TARGETS = 'true';
-if (policy === 'rules') process.env.BARRIERLENS_AGENT_POLICY = 'rules';
 
 const root = path.resolve(process.cwd(), 'benchmark');
 

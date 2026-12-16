@@ -13,7 +13,7 @@ export interface SerializedAXNode {
 /**
  * Compact AX-Tree Serializer:
  * Extracts only interactive controls, form fields, and landmarks from the page DOM/AX tree.
- * Produces a high-density, low-token representation for Groq & Gemini LLMs.
+ * Produces a compact text representation of the interactive nodes.
  */
 export function serializeAXTree(nodes: SerializedAXNode[]): string {
   const lines: string[] = [];

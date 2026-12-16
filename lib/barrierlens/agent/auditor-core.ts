@@ -3,47 +3,19 @@ import { BrowserProvider } from './browser-provider';
 import { FocusGraphEngine } from '../engines/focus-graph';
 import { AnnouncementGapDetector } from '../engines/announcement-gap';
 import { AccNameProvenanceEngine } from '../engines/accname-provenance';
-import { TemporalModelChecker } from '../engines/temporal-model-checker';
-import { SymbolicModelChecker } from '../engines/symbolic-model-checker';
-import { crossModalDivergenceEngine } from '../engines/cross-modal-divergence';
-import { ConformalImpactModel } from '../ml/conformal-impact';
-import { LabelQualityClassifier } from '../ml/label-quality';
-import { CognitiveEntropyModel } from '../ml/cognitive-entropy';
-import { VisualAffordanceEngine } from '../ml/visual-affordance';
-import { ActionRanker } from '../ml/action-ranker';
-import { FlakinessFilter } from '../ml/flakiness-filter';
-import { LLMRouter } from './llm-router';
-import { ExplorationStateGraph } from '../engines/exploration-graph';
-import { ProductionStateFingerprintEngine, CompositeFingerprint } from '../engines/state-fingerprint';
-import { ReflexionEngine } from './reflexion-engine';
-import { SetOfMarksEngine } from '../cdp/set-of-marks';
-import { GenomeStore } from '../genome/genome-store';
-import { BarrierGenomeEncoder } from '../genome/barrier-encoder';
 import { INJECTED_OBSERVER_SCRIPT } from '../cdp/observer-script';
-import { EXTRACT_AX_NODES_SCRIPT, serializeAXTree, SerializedAXNode } from '../cdp/ax-serializer';
+import { EXTRACT_AX_NODES_SCRIPT, SerializedAXNode } from '../cdp/ax-serializer';
+import { severityFor } from '../engines/severity';
+import { IconNameCheck } from '../engines/icon-name-check';
+import { nextWalkAction } from './keyboard-walk';
 import { extractCDPAXTree } from '../cdp/cdp-ax-extractor';
 import { AxeBaselineRunner } from '../engines/axe-baseline-runner';
 import { runKeyboardSweep, probeContainment } from '../engines/keyboard-sweep';
 import { detectBlockedTarget, TargetUnavailableError } from './target-errors';
-import { AutonomousReconEngine } from './recon-engine';
-import { ContextAwareInputFuzzer } from './input-fuzzer';
 import { AuditRun, BarrierFinding, ActionStep, PersonaType, FocusNode } from '../types';
 import { sql } from '../../supabase/db';
-import { trajectoryLogger } from './trajectory-logger';
 import crypto from 'node:crypto';
 import { resolvePublicTargetUrl } from '../security/target-policy';
-
-const ROLE_PRIORITIES: Record<string, number> = {
-  input: 0.9, button: 0.85, textarea: 0.85, select: 0.8, a: 0.7
-};
-
-function computeGoalOverlap(goal: string, name: string): number {
-  const goalWords = goal.toLowerCase().split(/\s+/).filter(w => w.length > 2);
-  const nameWords = name.toLowerCase().split(/\s+/);
-  if (goalWords.length === 0) return 0;
-  const matches = goalWords.filter(w => nameWords.some(n => n.includes(w)));
-  return matches.length / goalWords.length;
-}
 
 async function evaluateAfterNavigation<T>(page: Page, evaluate: () => Promise<T>): Promise<{ value: T; navigated: boolean }> {
   let navigated = false;
@@ -121,27 +93,11 @@ async function browserUserAgent(browser: { newContext: () => Promise<any> }): Pr
 }
 
 export class AuditorCore {
-  private router = new LLMRouter();
   private focusGraph = new FocusGraphEngine();
   private gapDetector = new AnnouncementGapDetector();
   private accNameEngine = new AccNameProvenanceEngine();
-  private temporalChecker = new TemporalModelChecker();
-  private samcChecker = new SymbolicModelChecker();
-  private impactModel = new ConformalImpactModel();
-  private labelClassifier = new LabelQualityClassifier();
-  private cognitiveModel = new CognitiveEntropyModel();
-  private affordanceEngine = new VisualAffordanceEngine();
-  private actionRanker = new ActionRanker();
-  private flakinessFilter = new FlakinessFilter();
-  private explorationGraph = new ExplorationStateGraph();
-  private stateFingerprinter = new ProductionStateFingerprintEngine();
-  private reflexionEngine = new ReflexionEngine();
-  private setOfMarks = new SetOfMarksEngine();
-  private genomeStore = new GenomeStore();
-  private genomeEncoder = new BarrierGenomeEncoder();
+  private iconNameCheck = new IconNameCheck();
   private axeRunner = new AxeBaselineRunner();
-  private reconEngine = new AutonomousReconEngine();
-  private inputFuzzer = new ContextAwareInputFuzzer();
 
   /**
    * Execute an autonomous task-conditioned accessibility audit run
@@ -165,14 +121,10 @@ export class AuditorCore {
     const findings: BarrierFinding[] = [];
     const keyHistory: string[] = [];
 
-    const tierMix = {
-      tier0Rules: 0,
-      tier1Ranker: 0,
-      tier2Groq: 0,
-      tier3Gemini: 0
-    };
+    const tierMix = { rules: 0 };
 
-    let taskSuccess = false;
+    // No step policy completes a user task, so task success is never claimed.
+    const taskSuccess = false;
     let kendallTauResult = undefined;
     let coverage: NonNullable<AuditRun['coverage']> = { keyboardSweep: 'failed' };
     let activeGoal = (goal || '').trim();
@@ -261,9 +213,7 @@ export class AuditorCore {
       page = await context.newPage();
       const auditPage = page;
 
-      this.reflexionEngine.clear();
       this.focusGraph = new FocusGraphEngine();
-      this.explorationGraph = new ExplorationStateGraph();
 
       // tsx/esbuild wrap named inner functions in __name(); functions passed to page.evaluate then
       // fail in the browser unless the helper exists there too.
@@ -311,7 +261,6 @@ export class AuditorCore {
           onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', warning: `The page needed more than ${sweep.pressLimit} Tab presses to walk, so trap and unreachable-control checks were not concluded for it.` } });
         }
         if (sweep.trap) {
-          const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, 0);
           const sweepTrap: BarrierFinding = {
             id: crypto.randomUUID(),
             runId,
@@ -319,9 +268,7 @@ export class AuditorCore {
             kind: 'keyboard_trap',
             trustTier: 'proven',
             wcagRules: ['WCAG 2.1.2 No Keyboard Trap (Level A)'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
+            severity: severityFor('keyboard_trap'),
             title: 'Keyboard trap',
             summary: sweep.trap.proofExplanation,
             certificate: sweep.trap,
@@ -336,7 +283,6 @@ export class AuditorCore {
           onProgress?.({ type: 'finding', data: sweepTrap });
         }
         for (const control of sweep.unreachable.slice(0, 25)) {
-          const impact = this.impactModel.scoreFinding('unreachable_control', persona, false, 0);
           const reason = control.reason === 'click_listener_without_focus'
             ? 'It responds to pointer clicks but is not focusable, so a keyboard user cannot operate it.'
             : control.reason === 'negative_tabindex'
@@ -349,9 +295,7 @@ export class AuditorCore {
             kind: 'unreachable_control',
             trustTier: 'observed',
             wcagRules: ['WCAG 2.1.1 Keyboard (Level A)'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
+            severity: severityFor('unreachable_control'),
             title: `Control not reachable by keyboard: ${control.name || `<${control.tag}>`}`,
             summary: reason,
             selector: control.selector,
@@ -373,30 +317,7 @@ export class AuditorCore {
         onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', warning: 'Keyboard sweep did not complete; trap and reachability checks are partial.' } });
       }
 
-      // Autonomous Reconnaissance: If goal is empty or default generic, deduce mission dynamically from DOM landmarks
-      activeGoal = (goal || '').trim();
-      if (!activeGoal || activeGoal.toLowerCase().includes('primary task') || activeGoal.toLowerCase().includes('primary interaction flow')) {
-        try {
-          const mission = await this.reconEngine.deduceMission(page);
-          activeGoal = mission.primaryGoal;
-          onProgress?.({
-            type: 'status',
-            data: { message: `Autonomous Reconnaissance: Inferred mission goal: "${activeGoal}" (${mission.landmarks.pageGenre})` }
-          });
-        } catch (reconErr: any) {
-          console.warn('[AuditorCore] Autonomous recon failed:', reconErr?.message || reconErr);
-          onProgress?.({
-            type: 'status',
-            data: { stage: 'recon', warning: 'Autonomous goal deduction failed; using default keyboard traversal goal.' }
-          });
-          activeGoal = goal || 'Navigate sequential interactive controls and verify keyboard focus accessibility';
-        }
-      }
-
-      // Register root state in MCTS exploration graph
-      const initialFp = await this.stateFingerprinter.captureFromPage(page);
-      this.explorationGraph.registerState(initialFp, 0, 0.5);
-      let lastFpHash = initialFp.hash;
+      activeGoal = (goal || '').trim() || 'Keyboard walk of the page';
 
       // Extract initial interactive nodes via CDP Accessibility domain & compute Kendall's Tau
       let initialNodes: SerializedAXNode[] = [];
@@ -459,7 +380,6 @@ export class AuditorCore {
       kendallTauResult = this.focusGraph.calculateKendallTau(focusNodes);
 
       if (!kendallTauResult.isAcceptable) {
-        const impact = this.impactModel.scoreFinding('low_kendall_tau', persona, false, 0);
         const tauFinding: BarrierFinding = {
           id: crypto.randomUUID(),
           runId,
@@ -469,9 +389,7 @@ export class AuditorCore {
           // Heuristic: DOM order against box position, not an observed Tab walk, and not benchmarked.
           trustTier: 'suspected',
           wcagRules: ['WCAG 1.3.2 Meaningful Sequence', 'WCAG 2.4.3 Focus Order'],
-          severity: impact.severity,
-          severityScore: impact.score,
-          severityInterval: impact.interval,
+          severity: severityFor('low_kendall_tau'),
           title: `Disorienting Focus Traversal Order (Kendall τ = ${kendallTauResult.tau})`,
           summary: kendallTauResult.explanation,
           evidence: {
@@ -553,17 +471,15 @@ export class AuditorCore {
         if (!verifiedName.trim()) {
           const nameEval = this.accNameEngine.evaluateName(node.selector, node.role, verifiedName, meta.outerHtml);
           if (!nameEval.isAdequate) {
-            const impact = this.impactModel.scoreFinding('empty_accessible_name', persona, false, 0);
+            const nameKind = nameEval.reason === 'non_descriptive_placeholder' ? 'misleading_accessible_name' : 'empty_accessible_name';
             const nameFinding: BarrierFinding = {
               id: crypto.randomUUID(),
               runId,
               stepIdx: 0,
-              kind: nameEval.reason === 'non_descriptive_placeholder' ? 'misleading_accessible_name' : 'empty_accessible_name',
+              kind: nameKind,
               trustTier: 'proven',
               wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 2.4.4 Link Purpose'],
-              severity: impact.severity,
-              severityScore: impact.score,
-              severityInterval: impact.interval,
+              severity: severityFor(nameKind),
               title: `Inadequate Accessible Name on <${node.role}>`,
               summary: nameEval.provenanceExplanation,
               evidence: {
@@ -579,9 +495,8 @@ export class AuditorCore {
         } else {
           // Visual-Semantic Affordance Check (SigLIP / ViT heuristic) on named interactive elements
           const htmlSnippet = meta.snippet || meta.outerHtml || `${node.selector} ${node.role}`;
-          const affordance = this.affordanceEngine.evaluateIconAffordance(node.selector, verifiedName, htmlSnippet);
+          const affordance = this.iconNameCheck.evaluateIconAffordance(node.selector, verifiedName, htmlSnippet);
           if (affordance.hasSemanticContradiction) {
-            const impact = this.impactModel.scoreFinding('misleading_accessible_name', persona, false, 0);
             const affordanceFinding: BarrierFinding = {
               id: crypto.randomUUID(),
               runId,
@@ -590,9 +505,7 @@ export class AuditorCore {
               // Keyword heuristic over the markup; reported for review, not as measured evidence.
               trustTier: 'suspected',
               wcagRules: ['WCAG 4.1.2 Name, Role, Value', 'WCAG 1.1.1 Non-text Content'],
-              severity: impact.severity,
-              severityScore: impact.score,
-              severityInterval: impact.interval,
+              severity: severityFor('misleading_accessible_name'),
               title: 'Visual-Semantic Affordance Mismatch',
               summary: affordance.explanation,
               evidence: {
@@ -608,126 +521,22 @@ export class AuditorCore {
       }
 
       // -------------------------------------------------------------
-      // Autonomous Exploration Loop under Physical Persona Constraints
+      // Observation walk: fixed key policy that triggers state changes for the checks below
       // -------------------------------------------------------------
       let previousActiveSelector = '';
       const probedDialogs = new Set<string>();
 
       for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
         await sessionOptions?.checkCancellation?.();
-        // 1. Get current interactive state representation via CDP Accessibility domain
-        let currentNodes: SerializedAXNode[] = [];
-        try {
-          const stepCdp = await extractCDPAXTree(page, { resolveDOM: true });
-          if (stepCdp.interactiveNodes.length > 0) {
-            const boxes = await page.evaluate((selectors) => {
-              return selectors.map(sel => {
-                try {
-                  const el = document.querySelector(sel);
-                  if (!el) return { x: 0, y: 0, width: 0, height: 0 };
-                  const r = el.getBoundingClientRect();
-                  return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
-                } catch {
-                  return { x: 0, y: 0, width: 0, height: 0 };
-                }
-              });
-            }, stepCdp.interactiveNodes.map(n => n.selector || 'body'));
+        const walk = nextWalkAction(keyHistory, previousActiveSelector);
+        const decision = { action: walk.action, key: walk.key, thought: walk.reason, tierUsed: 0 as const };
+        tierMix.rules++;
 
-            currentNodes = stepCdp.interactiveNodes.map((n, idx) => ({
-              index: idx + 1,
-              selector: n.selector || (n.domNode?.localName ?? n.role),
-              role: n.role,
-              name: n.name || '',
-              value: n.value,
-              focusable: n.focusable,
-              disabled: n.disabled,
-              boundingBox: boxes[idx],
-              backendDOMNodeId: n.backendDOMNodeId
-            }));
-          }
-        } catch (stepCdpErr: any) {
-          console.warn(`[AuditorCore] Step ${stepIdx} CDP AX fallback:`, stepCdpErr?.message || stepCdpErr);
-        }
-
-        if (currentNodes.length === 0) {
-          currentNodes = (await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(EXTRACT_AX_NODES_SCRIPT))).value as SerializedAXNode[];
-        }
-        const compactAX = serializeAXTree(currentNodes);
-
-        // Inject Set-of-Marks visual badges for multimodal grounding
-        try {
-          await this.setOfMarks.injectMarks(page, currentNodes);
-        } catch (somErr: any) {
-          console.warn(`[AuditorCore] Step ${stepIdx} Set-of-Marks injection warning:`, somErr?.message || somErr);
-        }
-
-        // Episodic self-correction memory
-        const reflexionContext = this.reflexionEngine.getReflexionPromptContext();
-
-        // 2. Cascade Router: Evaluate Tier 1 Action Ranker before invoking LLMs
-        const rankResult = await this.actionRanker.rankNextActionAsync(activeGoal, currentNodes, previousActiveSelector, keyHistory);
-        let decision: any;
-
-        if (rankResult.isHighConfidence && !reflexionContext.includes('Δ=0')) {
-          decision = {
-            thought: rankResult.reasoning,
-            action: rankResult.recommendedAction,
-            key: rankResult.key,
-            isGoalReached: false,
-            tierUsed: 1
-          };
-          tierMix.tier1Ranker++;
-        } else {
-          // Escalate to Tier 2 (Local GPU SLM / Groq LLaMA 3.3) or Tier 3 (Gemini Flash) with Reflexion Guidance
-          decision = await this.router.decideNextAction(activeGoal, persona, compactAX, keyHistory, reflexionContext, previousActiveSelector);
-          if (decision.tierUsed === 0) tierMix.tier0Rules++;
-          else if (decision.tierUsed === 2) tierMix.tier2Groq++;
-          else if (decision.tierUsed === 3) tierMix.tier3Gemini++;
-        }
-
-        // Log trajectory entry for LightGBM training data
-        const focusedNode = currentNodes.find(n => n.selector === previousActiveSelector) ?? currentNodes[0];
-        if (sessionOptions?.persist !== false) await trajectoryLogger.log({
-          runId,
-          stepIndex: steps.length,
-          goal: activeGoal,
-          persona,
-          currentUrl: page.url(),
-          axNodeCount: currentNodes.length,
-          focusedRole: focusedNode?.role,
-          focusedName: focusedNode?.name,
-          historyLength: keyHistory.length,
-          goalWordOverlap: computeGoalOverlap(activeGoal, focusedNode?.name ?? ''),
-          rolePriority: ROLE_PRIORITIES[focusedNode?.role?.toLowerCase() ?? ''] ?? 0.5,
-          chosenAction: `${decision.action}:${decision.key ?? decision.text ?? ''}`,
-          chosenSelector: decision.targetSelector,
-          tierUsed: decision.tierUsed as 0 | 1 | 2 | 3,
-          llmConfidence: decision.tierUsed === 0 ? 1.0 : 0.85,
-          resultedInFinding: false,  // updated later when finding is detected
-          resultedInTaskSuccess: taskSuccess,
-        });
-
-        // 3. Execute Action strictly inside Persona bounds
+        // Execute the key press
         const actionUrlBefore = page.url();
         const stepStartTime = performance.now();
         const actionTimestamp = Date.now();
-        let actionType: ActionStep['actionType'] = 'press_key';
-
-        if (decision.action === 'finish_task') {
-          taskSuccess = true;
-          const finishStep: ActionStep = {
-            idx: stepIdx,
-            persona,
-            actionType: 'wait',
-            tier: decision.tierUsed,
-            timestamp: actionTimestamp,
-            latencyMs: Math.round(performance.now() - stepStartTime),
-            reasoning: decision.thought
-          };
-          steps.push(finishStep);
-          onProgress?.({ type: 'step', data: finishStep });
-          break;
-        }
+        const actionType: ActionStep['actionType'] = 'press_key';
 
         // Flush observer events immediately prior to action dispatch so mutations correspond strictly to this action
         await page.evaluate(() => {
@@ -735,23 +544,9 @@ export class AuditorCore {
           if (obs && typeof obs.clear === 'function') obs.clear();
         }).catch(() => {});
 
-        if (decision.action === 'type_text') {
-          actionType = 'type_text';
-          let textToType = decision.text;
-          if (!textToType || textToType === 'test' || textToType === 'hello@example.com') {
-            textToType = await this.inputFuzzer.generateInputValue(page, {
-              targetSelector: decision.targetSelector,
-              activeGoal
-            });
-          }
-          await page.keyboard.type(textToType, { delay: 30 });
-          keyHistory.push(`Type: "${textToType}"`);
-        } else {
-          const keyToPress = decision.key || 'Tab';
-          actionType = 'press_key';
-          await page.keyboard.press(keyToPress);
-          keyHistory.push(keyToPress);
-        }
+        const keyToPress = decision.key;
+        await page.keyboard.press(keyToPress);
+        keyHistory.push(keyToPress);
 
         await sessionOptions?.checkCancellation?.();
         await page.waitForTimeout(400);
@@ -869,41 +664,12 @@ export class AuditorCore {
           announcedChange as any
         );
 
-        // Invention 2: Cross-Modal Semantic Divergence (CMSD) Entropy Evaluation
-        const primaryMutation = (domMutations && domMutations.length > 0) ? domMutations[0] : null;
-        let cmsdCert = null;
-        if (primaryMutation) {
-          cmsdCert = crossModalDivergenceEngine.evaluateDivergence({
-            triggerAction: {
-              type: actionType,
-              targetSelector: (decision as any).targetSelector || previousActiveSelector || 'unknown',
-              key: (decision as any).key
-            },
-            visualMutation: {
-              selector: (primaryMutation as any).selector || 'div',
-              tagName: (primaryMutation as any).tag || (primaryMutation as any).tagName || 'div',
-              textDelta: (primaryMutation as any).text || '',
-              box: (primaryMutation as any).rect || { x: 0, y: 0, width: 320, height: 60 },
-              className: (primaryMutation as any).className || '',
-              role: (primaryMutation as any).role || null,
-              isError: /error|invalid|fail|required|danger/i.test((primaryMutation as any).text || '')
-            },
-            acousticEmission: {
-              spokenText: observerData.announcements.map((a: any) => a.text).join(' '),
-              ariaLive: (observerData.announcements.length > 0 ? (observerData.announcements[0].politeness || 'polite') : 'off') as any,
-              emissionsCount: observerData.announcements.length
-            }
-          });
-        }
-
         // Focus moving into the changed content (an opened dialog, a revealed panel) is announced.
         const changedSelectors = domMutations.map((m: any) => m.selector).filter((sel: string) => sel && sel.length < 300).slice(0, 20);
         const focusAnnouncesChange = silentGap.detected && changedSelectors.length > 0 &&
           Boolean((await evaluateAfterNavigation(auditPage, () => auditPage.evaluate(focusInsideChanged(changedSelectors)))).value);
 
-        // The divergence score enriches evidence but is not a trigger on its own: it ignores focus.
         if (observationComplete && silentGap.detected && !focusAnnouncesChange && !findings.some(f => f.kind === 'silent_state_change')) {
-          const impact = this.impactModel.scoreFinding('silent_state_change', persona, true, stepIdx);
           const gapCertificate = (silentGap as any).certificate;
 
           const silentFinding: BarrierFinding = {
@@ -914,23 +680,16 @@ export class AuditorCore {
             // Measured (mutation without a live-region or focus announcement), not replayed from keys.
             trustTier: 'observed',
             wcagRules: ['WCAG 4.1.3 Status Messages (Level AA)', 'WCAG 3.3.1 Error Identification'],
-            severity: impact.severity,
-            severityScore: impact.score,
-            severityInterval: impact.interval,
-            title: cmsdCert?.cognitiveExclusionDetected ? 'Cross-Modal Divergence (CMSD) Exclusion' : 'Silent State Change / Unannounced Error',
-            summary: cmsdCert?.cognitiveExclusionDetected
-              ? `Mathematical cognitive exclusion verified: Visual Saliency H(V)=${cmsdCert.visualEntropyBits} bits while acoustic emissions flatlined at 0 (D_CMSD=${cmsdCert.normalizedDivergence}).`
-              : silentGap.evidence,
+            severity: severityFor('silent_state_change'),
+            title: 'Change not announced to screen readers',
+            summary: silentGap.evidence,
             gapCertificate: gapCertificate,
-            cmsdCertificate: cmsdCert || undefined,
             evidence: {
               visualDeltaText: silentGap.visualDeltaText,
               announcementsReceivedCount: observerData.announcements.length,
               focusMoved,
               activeNameChanged,
-              certificate: gapCertificate || null,
-              cmsdDivergence: cmsdCert?.normalizedDivergence ?? 0,
-              cmsdProofHash: cmsdCert?.proofHash ?? null
+              certificate: gapCertificate || null
             }
           };
           findings.push(silentFinding);
@@ -944,7 +703,6 @@ export class AuditorCore {
           probedDialogs.add(openDialog);
           const probe = await probeContainment(page, openDialog);
           if (probe.contained) {
-            const impact = this.impactModel.scoreFinding('keyboard_trap', persona, true, stepIdx);
             const dialogTrap: BarrierFinding = {
               id: crypto.randomUUID(),
               runId,
@@ -952,9 +710,7 @@ export class AuditorCore {
               kind: 'keyboard_trap',
               trustTier: 'proven',
               wcagRules: ['WCAG 2.1.2 No Keyboard Trap (Level A)'],
-              severity: impact.severity,
-              severityScore: impact.score,
-              severityInterval: impact.interval,
+              severity: severityFor('keyboard_trap'),
               title: 'Keyboard trap in dialog',
               summary: `Focus stayed inside ${openDialog} through ${probe.keysTried.length} key presses (Tab, Shift+Tab, Escape), and the dialog has no reachable Close or Cancel control.`,
               certificate: {
@@ -990,7 +746,6 @@ export class AuditorCore {
           persona,
           actionType,
           key: decision.key,
-          text: decision.text,
           tier: decision.tierUsed,
           activeElementBefore: previousActiveSelector,
           activeElementAfter: currentActive,
@@ -1003,34 +758,7 @@ export class AuditorCore {
         steps.push(stepRecord);
         onProgress?.({ type: 'step', data: stepRecord });
 
-        // Update MCTS exploration graph & evaluate Reflexion transition delta
-        try {
-          const stepFp = await this.stateFingerprinter.captureFromPage(page);
-          const deltaEval = this.reflexionEngine.evaluateTransition(
-            stepIdx,
-            decision.action,
-            decision.key,
-            previousActiveSelector,
-            currentActive,
-            domMutations.length,
-            observerData.announcements.length
-          );
-
-          this.explorationGraph.registerState(stepFp, stepIdx, deltaEval.isStagnant ? 0.1 : 0.6, {
-            fromNodeId: lastFpHash,
-            action: stepRecord
-          });
-          lastFpHash = stepFp.hash;
-        } catch (graphErr: any) {
-          console.warn(`[AuditorCore] Step ${stepIdx} state graph update warning:`, graphErr?.message || graphErr);
-        }
-
         previousActiveSelector = currentActive;
-
-        if (decision.isGoalReached) {
-          taskSuccess = true;
-          break;
-        }
       }
 
     } catch (err: any) {
@@ -1041,9 +769,6 @@ export class AuditorCore {
       });
       throw stageError;
     } finally {
-      try {
-        if (page) await this.setOfMarks.clearMarks(page);
-      } catch {}
       if (context) await context.close();
       if (browser) await browser.close();
     }

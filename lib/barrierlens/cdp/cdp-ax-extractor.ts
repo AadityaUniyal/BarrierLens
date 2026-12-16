@@ -313,27 +313,3 @@ export async function extractCDPAXTree(
   }
 }
 
-/**
- * Converts CDP interactive nodes to a compact text summary for LLM prompt consumption
- */
-export function formatCDPAXTreeForLLM(nodes: CDPAXNode[]): string {
-  const lines: string[] = [];
-
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    const states: string[] = [];
-    if (node.focusable) states.push('focusable');
-    if (node.disabled) states.push('disabled');
-    if (node.focused) states.push('focused');
-    if (node.value) states.push(`val="${node.value}"`);
-    if (node.backendDOMNodeId) states.push(`backendId=${node.backendDOMNodeId}`);
-
-    const stateStr = states.length > 0 ? ` (${states.join(', ')})` : '';
-    const nameStr = node.name ? ` "${node.name.replace(/\n+/g, ' ').trim()}"` : ' [unnamed]';
-    const selectorStr = node.selector ? ` [${node.selector}]` : '';
-
-    lines.push(`[${i + 1}] <${node.role}>${selectorStr}${nameStr}${stateStr}`);
-  }
-
-  return lines.join('\n');
-}

@@ -33,7 +33,7 @@ async function runVerification() {
     finishedAt: new Date().toISOString(),
     taskSuccess: true,
     effortRatio: 1.1,
-    tierMix: { tier0Rules: 3, tier1Ranker: 1, tier2Groq: 0, tier3Gemini: 0 },
+    tierMix: { rules: 3 },
     steps: [],
     findings: []
   };
@@ -68,7 +68,7 @@ async function runVerification() {
       isAcceptable: false,
       explanation: 'Focus traversal diverges from visual order'
     },
-    tierMix: { tier0Rules: 2, tier1Ranker: 2, tier2Groq: 1, tier3Gemini: 0 },
+    tierMix: { rules: 2 },
     steps: [],
     findings: []
   };

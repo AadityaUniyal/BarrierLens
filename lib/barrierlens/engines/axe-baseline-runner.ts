@@ -82,18 +82,6 @@ export function mapAxeImpactToSeverity(impact?: string | null): 'low' | 'medium'
 /**
  * Derives a normalized severity score (0.0 to 10.0) from severity level.
  */
-export function getSeverityScore(severity: 'low' | 'medium' | 'high' | 'critical'): number {
-  switch (severity) {
-    case 'critical':
-      return 9.5;
-    case 'high':
-      return 7.5;
-    case 'medium':
-      return 5.0;
-    case 'low':
-      return 2.5;
-  }
-}
 
 function hashSelector(selector: string): string {
   let hash = 0;
@@ -116,7 +104,6 @@ export function normalizeAxeViolations(
 
   for (const violation of violations) {
     const severity = mapAxeImpactToSeverity(violation.impact);
-    const severityScore = getSeverityScore(severity);
     const wcagRules = mapAxeTagsToWcag(violation.tags);
 
     const nodes = Array.isArray(violation.nodes) ? violation.nodes : [];
@@ -133,11 +120,6 @@ export function normalizeAxeViolations(
         trustTier: 'observed' as TrustTier,
         wcagRules,
         severity,
-        severityScore,
-        severityInterval: [
-          Math.max(0, Math.round((severityScore - 1.2) * 10) / 10),
-          Math.min(10, Math.round((severityScore + 1.2) * 10) / 10)
-        ],
         title: `${violation.help} (${violation.id})`,
         summary: node.failureSummary || violation.description,
         evidence: {

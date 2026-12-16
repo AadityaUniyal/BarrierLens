@@ -28,7 +28,6 @@ export interface VPATCriterionEntry {
     title: string;
     selector?: string;
     severity: string;
-    confidenceInterval?: [number, number];
   }>;
 }
 
@@ -233,7 +232,6 @@ export class VPATGenerator {
             title: f.title,
             selector: f.evidence?.selector,
             severity: f.severity,
-            confidenceInterval: f.severityInterval,
           });
         }
       }
@@ -279,7 +277,7 @@ export class VPATGenerator {
         entry.remarks = entry.violations
           .map(
             (v) =>
-              `[${v.severity.toUpperCase()}] ${v.title}${v.selector ? ` on ${v.selector}` : ""}${v.confidenceInterval ? ` (CI: [${v.confidenceInterval[0].toFixed(1)}, ${v.confidenceInterval[1].toFixed(1)}])` : ""}`,
+              `[${v.severity.toUpperCase()}] ${v.title}${v.selector ? ` on ${v.selector}` : ""}`,
           )
           .join("; ");
       }

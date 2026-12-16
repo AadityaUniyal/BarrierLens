@@ -185,9 +185,9 @@ function CompareView() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-fg-muted">Task goal</dt>
+                  <dt className="text-fg-muted">Keyboard sweep</dt>
                   <dd className="m-0">
-                    {baseline.taskSuccess ? "Reached" : "Not shown"} → {current.taskSuccess ? "Reached" : "Not shown"}
+                    {baseline.coverage?.keyboardSweep ?? "not recorded"} → {current.coverage?.keyboardSweep ?? "not recorded"}
                   </dd>
                 </div>
               </dl>

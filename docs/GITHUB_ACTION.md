@@ -2,8 +2,8 @@
 
 The repository root is a composite action. It audits one or more pages in headless Chromium and fails the
 check when a barrier at or above a severity threshold is found with enough evidence. It needs no
-database, account or API key: by default it runs the deterministic `rules` policy, the same mode that is
-measured in [BENCHMARK.md](BENCHMARK.md).
+database, account or API key, and it makes no model calls: every audit uses the same deterministic
+pipeline that is measured in [BENCHMARK.md](BENCHMARK.md).
 
 ## Example: audit a preview server inside the job
 
@@ -36,7 +36,7 @@ under you.
 
 ## What it checks
 
-For each page, before the agent takes any step:
+For each page:
 
 - **Keyboard sweep.** Every reachable control is found by walking Tab, Shift+Tab and arrow keys. Focus
   cycles that never return to the document are reported as traps (*proven*, with the keys that
@@ -46,8 +46,8 @@ For each page, before the agent takes any step:
 - **Names and announcements.** Controls with an empty computed name, and DOM changes that neither a live
   region nor a focus move announces.
 
-The agent then follows the `goal` for up to `max-steps` steps, and the same detectors observe that
-journey.
+A short observation walk then presses Tab, Enter and Escape by a fixed rule for up to `max-steps`
+steps, and the same detectors observe what changes.
 
 ## Inputs
 
@@ -57,10 +57,8 @@ journey.
 | `fail-on` | `high` | Lowest severity that fails: `critical`, `high`, `medium`, `low`, `none` |
 | `min-trust` | `observed` | Weakest evidence that can fail: `proven`, `observed`, `suspected` |
 | `baseline` | | An earlier `report.json`. When it exists, only findings missing from it can fail |
-| `require-goal` | `false` | Also fail when the agent says the goal was not completed |
-| `goal` | operate every control | The journey given to the agent |
-| `max-steps` | `6` | Agent steps per page (1–12) |
-| `policy` | `rules` | `configured` uses the model providers in the job's environment instead |
+| `goal` | | A note saved with each page's result |
+| `max-steps` | `6` | Observation-walk steps per page (1–12) |
 | `comment` | `false` | Create one PR comment and update it on later pushes |
 | `allow-private-targets` | `true` | Allow `localhost` and private addresses (the runner is yours) |
 | `report-dir` | `barrierlens-report` | Where `report.json`, `junit.xml` and `summary.md` go |
@@ -73,7 +71,7 @@ summary shows a table per page and a Playwright script that replays the recorded
 - *proven*: comes with a key sequence that reproduces the barrier from page load.
 - *observed*: measured in the browser (for example, a control with a click listener that focus never
   reached).
-- *suspected*: a model or heuristic judgement. This covers the focus-order heuristic (DOM order compared
+- *suspected*: a heuristic judgement. This covers the focus-order heuristic (DOM order compared
   with layout position) and the icon-keyword name check. These findings are reported but do not fail
   the check unless you set `min-trust: suspected`. On the labelled control pages, the focus-order
   heuristic fires on two of three accessible pages, so it is advisory for a reason.

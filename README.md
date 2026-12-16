@@ -52,7 +52,7 @@ The workspace requires a real account. Create one at `/login`. The landing-page 
 
 Old `/dashboard/studio`, `/issues`, `/compliance` and `/fixes` links redirect to their replacements.
 
-The optional Python service requires `WORKER_SECRET` and must stay on a private network. In Docker Compose it is an opt-in profile (`--profile ml`); the web and worker services run without it. Deployment, the image and the environment contract: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Deployment, the image and the environment contract: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Verification
 
@@ -96,14 +96,14 @@ accessible controls must pass, and a baseline must suppress known findings. Inpu
 limits are in [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md). The same gate runs locally:
 
 ```sh
-ALLOW_PRIVATE_TARGETS=true BARRIERLENS_AGENT_POLICY=rules npm run barrierlens:ci -- --url=http://127.0.0.1:8765/trap-editor-tab.html
+ALLOW_PRIVATE_TARGETS=true npm run barrierlens:ci -- --url=http://127.0.0.1:8765/trap-editor-tab.html
 ```
 
 ## Detector accuracy
 
 The audit pipeline is measured, not asserted. `npm run bench` runs it on 19 labelled pages
 (barriers plus accessible negative controls) and scores each finding against the exact element.
-In the reproducible rules policy, with 3 repeats, every case gave identical results. Precision is
+With 3 repeats, every case gave identical results. Precision is
 1.00 in all four categories. Recall is 1.00 for traps, unreachable controls and silent changes,
 and 0.67 for accessible names (an icon-font glyph is still treated as a name). Before this work,
 trap and silent-change precision was 0.33 and unreachable controls were never reported. On W3C's deliberately inaccessible demo page, which was not
@@ -117,7 +117,7 @@ if any category's F1 drops below 0.8. Method, held-out results and limits:
 | Path | Purpose |
 | --- | --- |
 | `app/` | Next.js App Router pages and the owner-scoped API (audit enqueue/status/events/cancel, runs, findings, targets, API keys, webhooks, auth, health) |
-| `lib/barrierlens/agent/` | `AuditorCore`: drives Playwright through a keyboard journey and records each step |
+| `lib/barrierlens/agent/` | `AuditorCore`: runs the pipeline in Playwright (sweep, checks, a fixed observation walk) and records each step |
 | `benchmark/` | Labelled corpus (`cases/`, `manifest.json`) and recorded results |
 | `action.yml`, `lib/barrierlens/ci/`, `scripts/barrierlens-ci.ts` | GitHub Action, gate policy and reports (summary, JUnit, JSON, PR comment) |
 | `Dockerfile`, `docker-compose.yml` | One image for the web and worker processes; see `docs/DEPLOYMENT.md` |
@@ -128,16 +128,15 @@ if any category's F1 drops below 0.8. Method, held-out results and limits:
 | `components/ui/` | Accessible UI primitives on semantic tokens; live reference at `/design`, decisions in `docs/DESIGN_SYSTEM.md` |
 | `fixtures/` | HTML fixtures with known barriers used by the engine suites |
 | `supabase/migrations/` | Ordered schema migrations |
-| `backend/` | Optional internal Python service used by experimental ranking modules |
 
-Experimental modules that never reached the product (genome transfer, swarm/multi-agent arenas, Merkle ledger, causal certificates, AWS mesh) were removed in the December 2026 pruning; they remain in Git history.
+Modules that never affected a result were removed in two passes (December 2026): genome transfer, multi-agent arenas, a ledger, causal certificates, the LLM router, an action ranker trained on synthetic data, a hard-coded "conformal" severity score, and the optional Python service. They remain in Git history; [docs/ROADMAP.md](docs/ROADMAP.md) explains why.
 
 ## Current limits
 
 - Not hosted publicly. The web process, the worker and the Docker image are tested in CI; no live deployment exists.
 - Audits cover public pages only. Sessions for sites that need sign-in are rejected.
 - Detector accuracy comes from 19 small labelled pages. It shows the detectors behave as intended on those patterns; it is not an estimate of accuracy on arbitrary sites.
-- The agent's journey in the default (model) policy varies between runs. The rules policy is deterministic and is what CI, the Action and the benchmark use.
+- No step completes a user task: the observation walk is a fixed key policy, so BarrierLens does not claim that a goal was reached.
 - No findings does not mean WCAG conformance, and none of this replaces testing with screen readers.
 - Checking target URLs does not replace network-level egress controls against DNS rebinding for the audit browser. Webhook delivery is pinned to the checked address.
 

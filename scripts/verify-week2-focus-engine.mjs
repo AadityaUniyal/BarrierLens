@@ -39,7 +39,7 @@ const engineModule = await import('../lib/barrierlens/engines/focus-graph.ts');
 const FocusGraphEngine = engineModule.FocusGraphEngine || engineModule.default?.FocusGraphEngine || engineModule.default;
 
 // Import CDP AX Tree Extractor
-const cdpModule = await import('../lib/barrierlens/cdp/cdp-ax-extractor.mjs');
+const cdpModule = await import('../lib/barrierlens/cdp/cdp-ax-extractor.ts');
 const extractCDPAXTree = cdpModule.extractCDPAXTree || cdpModule.default?.extractCDPAXTree || cdpModule.default;
 
 const TEST_RESULTS = {

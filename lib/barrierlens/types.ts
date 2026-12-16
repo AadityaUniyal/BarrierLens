@@ -285,7 +285,8 @@ export interface ActionStep {
   key?: string;
   text?: string;
   targetSelector?: string;
-  tier: 0 | 1 | 2 | 3; // 0=Rule, 1=Ranker, 2=Groq, 3=Gemini
+  /** 0 = fixed key policy. Runs saved before the policy became fixed may hold 1 to 3. */
+  tier: 0 | 1 | 2 | 3;
   activeElementBefore?: string;
   activeElementAfter?: string;
   timestamp: number;
@@ -303,8 +304,9 @@ export interface BarrierFinding {
   trustTier: TrustTier;
   wcagRules: string[];
   severity: 'low' | 'medium' | 'moderate' | 'high' | 'serious' | 'critical';
-  severityScore: number; // 0.0 - 10.0
-  severityInterval: [number, number]; // Conformal prediction 80% coverage interval [lo, hi]
+  /** Present on runs saved before severity became a fixed rule per kind; not produced any more. */
+  severityScore?: number;
+  severityInterval?: [number, number];
   title: string;
   summary: string;
   evidence: Record<string, any>;
@@ -319,8 +321,6 @@ export interface BarrierFinding {
   confidence?: number;
   certificate?: TrapCertificate;
   gapCertificate?: AnnouncementGapCertificate;
-  samcProof?: any;
-  cmsdCertificate?: CrossModalDivergenceCertificate;
   patchProposal?: string;
   verifiedFix?: boolean;
   status?: 'accepted' | 'rejected' | 'needs_review';
@@ -345,12 +345,8 @@ export interface AuditRun {
     nodes: FocusNode[];
     edges: FocusEdge[];
   };
-  tierMix: {
-    tier0Rules: number;
-    tier1Ranker: number;
-    tier2Groq: number;
-    tier3Gemini: number;
-  };
+  /** Number of walk steps chosen by the fixed key policy. */
+  tierMix: { rules: number };
   /**
    * How much of the page the deterministic keyboard sweep covered. `partial` means it ran out of key
    * presses first, so trap and unreachable-control checks were withheld for this page.

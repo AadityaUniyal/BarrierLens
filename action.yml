@@ -10,26 +10,20 @@ inputs:
     description: Pages to audit, one per line or comma separated. Usually a preview deployment or a server started earlier in the job.
     required: true
   goal:
-    description: Journey goal given to the agent on each page.
+    description: A note saved with each page's result, such as the task a user should be able to complete.
     default: Reach and operate every control on the page with the keyboard alone
   max-steps:
-    description: Agent steps per page after the deterministic sweep (1-12).
+    description: Observation-walk steps per page after the keyboard sweep (1-12).
     default: '6'
   fail-on:
     description: Lowest severity that fails the check (critical, high, medium, low, none).
     default: high
   min-trust:
-    description: Weakest evidence that can fail the check (proven, observed, suspected). Suspected findings are model or heuristic judgements.
+    description: Weakest evidence that can fail the check (proven, observed, suspected). Suspected findings are heuristic judgements.
     default: observed
-  require-goal:
-    description: Also fail when the agent reports the goal as not completed.
-    default: 'false'
   baseline:
     description: Path to an earlier report.json. When it exists, only findings absent from it can fail the check.
     default: ''
-  policy:
-    description: "rules: deterministic, no model calls or keys (the benchmarked mode). configured: use the model providers set in the job's environment."
-    default: rules
   comment:
     description: "Create or update one pull request comment with the report. Needs `pull-requests: write`."
     default: 'false'
@@ -99,12 +93,10 @@ runs:
         BARRIERLENS_MAX_STEPS: ${{ inputs.max-steps }}
         BARRIERLENS_FAIL_ON: ${{ inputs.fail-on }}
         BARRIERLENS_MIN_TRUST: ${{ inputs.min-trust }}
-        BARRIERLENS_REQUIRE_GOAL: ${{ inputs.require-goal }}
         BARRIERLENS_BASELINE: ${{ inputs.baseline }}
         BARRIERLENS_COMMENT: ${{ inputs.comment }}
         BARRIERLENS_JSON_OUT: ${{ inputs.report-dir }}/report.json
         BARRIERLENS_JUNIT_OUT: ${{ inputs.report-dir }}/junit.xml
-        BARRIERLENS_AGENT_POLICY: ${{ inputs.policy == 'configured' && '' || 'rules' }}
         ALLOW_PRIVATE_TARGETS: ${{ inputs.allow-private-targets }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         # Resolve imports against BarrierLens's own config, not the calling repository's.

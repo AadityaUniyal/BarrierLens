@@ -31,6 +31,3 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
-      # Deterministic agent: no model calls or provider keys, and the mode measured in docs/BENCHMARK.md.
-      - key: BARRIERLENS_AGENT_POLICY
-        value: rules

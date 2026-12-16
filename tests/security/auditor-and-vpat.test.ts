@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { VisualAffordanceEngine } from '../../lib/barrierlens/ml/visual-affordance';
+import { IconNameCheck } from '../../lib/barrierlens/engines/icon-name-check';
 import { VPATGenerator } from '../../lib/barrierlens/compliance/vpat-generator';
 import type { AuditRun, BarrierFinding, FindingKind } from '../../lib/barrierlens/types';
 
-test('VisualAffordanceEngine evaluates named controls using real SVG/class HTML snippets', () => {
-  const engine = new VisualAffordanceEngine('http://127.0.0.1:59992');
+test('IconNameCheck flags names that contradict the icon in the markup', () => {
+  const engine = new IconNameCheck();
 
   const trashMismatch = engine.evaluateIconAffordance(
     '#save-btn',
@@ -35,7 +35,7 @@ test('VisualAffordanceEngine evaluates named controls using real SVG/class HTML 
   assert.equal(alignedIcon.hasSemanticContradiction, false);
 });
 
-test('AuditorCore invokes evaluateIconAffordance for named elements and caches validated public origins', () => {
+test('AuditorCore runs the icon-name check for named elements and caches validated public origins', () => {
   const auditorSource = fs.readFileSync(
     path.resolve(process.cwd(), 'lib/barrierlens/agent/auditor-core.ts'),
     'utf8'
@@ -48,7 +48,7 @@ test('AuditorCore invokes evaluateIconAffordance for named elements and caches v
     'AuditorCore must not skip evaluateIconAffordance when verifiedName is non-empty'
   );
   assert.ok(
-    auditorSource.includes('this.affordanceEngine.evaluateIconAffordance(node.selector, verifiedName, htmlSnippet)'),
+    auditorSource.includes('this.iconNameCheck.evaluateIconAffordance(node.selector, verifiedName, htmlSnippet)'),
     'AuditorCore must pass verifiedName and real htmlSnippet to evaluateIconAffordance'
   );
   assert.ok(
@@ -70,7 +70,7 @@ test('VPATGenerator maps all FindingKind variants including newer canonical kind
     effortRatio: 2.0,
     steps: [],
     findings: [],
-    tierMix: { tier0Rules: 3, tier1Ranker: 0, tier2Groq: 0, tier3Gemini: 0 },
+    tierMix: { rules: 3 },
   };
 
   const makeFinding = (id: string, kind: FindingKind): BarrierFinding => ({

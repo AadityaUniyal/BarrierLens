@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { extractCDPAXTree } from '../lib/barrierlens/cdp/cdp-ax-extractor.mjs';
+import { extractCDPAXTree } from '../lib/barrierlens/cdp/cdp-ax-extractor.ts';
 
 async function main() {
   console.log('===============================================================');

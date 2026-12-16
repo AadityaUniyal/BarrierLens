@@ -98,10 +98,16 @@ function Timeline({
   );
 }
 
+function sweepLabel(state?: "complete" | "partial" | "failed") {
+  if (state === "complete") return "Complete";
+  if (state === "partial") return "Partial";
+  if (state === "failed") return "Failed";
+  return "Not recorded";
+}
+
 function FindingDetail({ finding }: { finding: BarrierFinding }) {
   const severity = severityMeta[severityBucket(finding.severity)];
   const [copied, setCopied] = useState(false);
-  const interval = Array.isArray(finding.severityInterval) ? finding.severityInterval : null;
 
   const tabs = [
     { id: "review", label: "Review", content: <TriageControl key={finding.id} findingId={finding.id} /> },
@@ -153,15 +159,6 @@ function FindingDetail({ finding }: { finding: BarrierFinding }) {
           <dt className="text-fg-muted">WCAG criteria</dt>
           <dd className="m-0 font-medium">{finding.wcagRules?.length ? finding.wcagRules.join(", ") : "Needs review"}</dd>
         </div>
-        {typeof finding.severityScore === "number" && (
-          <div>
-            <dt className="text-fg-muted">Severity score</dt>
-            <dd className="m-0 font-mono font-medium">
-              {finding.severityScore.toFixed(1)} / 10
-              {interval && <span className="text-fg-muted"> (range {interval[0].toFixed(1)}–{interval[1].toFixed(1)})</span>}
-            </dd>
-          </div>
-        )}
         {typeof finding.confidence === "number" && (
           <div>
             <dt className="text-fg-muted">Detector confidence</dt>
@@ -342,7 +339,7 @@ function RunView() {
         <Stat label="Steps recorded" value={run.steps.length} />
         <Stat label="Findings" value={findings.length} />
         <Stat label="Interrupted observations" value={interrupted} hint={interrupted ? "Checks skipped on those steps" : "None"} />
-        <Stat label="Task goal" value={run.taskSuccess ? "Reached" : "Not shown"} hint="Agent's report, needs review" />
+        <Stat label="Keyboard sweep" value={sweepLabel(run.coverage?.keyboardSweep)} hint={run.coverage?.forwardPresses ? `${run.coverage.forwardPresses} Tab presses` : "Not recorded"} />
       </dl>
 
       {run.coverage?.keyboardSweep === "partial" && (

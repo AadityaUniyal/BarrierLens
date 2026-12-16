@@ -1,28 +1,4 @@
 services:
-  # Optional model backend (local ranker/SLM). Start it with `docker compose --profile ml up`.
-  # Not needed when BARRIERLENS_AGENT_POLICY=rules; the app falls back when it is absent.
-  ml-backend:
-    profiles: [ml]
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-    restart: always
-    expose:
-      - "8000"
-    environment:
-      - WORKER_SECRET=${WORKER_SECRET:?Set WORKER_SECRET}
-      - PYTHONUNBUFFERED=1
-      - DATABASE_URL=${DATABASE_URL}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_REGION=${AWS_REGION:-us-east-1}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
   web:
     build:
       context: .
@@ -35,7 +11,6 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
-      - PYTHON_BACKEND_URL=http://ml-backend:8000
       - DATABASE_URL=${DATABASE_URL}
       - DIRECT_URL=${DIRECT_URL}
       - SUPABASE_URL=${SUPABASE_URL}
@@ -44,12 +19,6 @@ services:
       - NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://localhost:3000}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_REGION=${AWS_REGION:-us-east-1}
-      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-barrierlens-audit-artifacts-us-east-1}
       - ALLOW_PRIVATE_TARGETS=false
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -67,21 +36,13 @@ services:
       - WORKER_SECRET=${WORKER_SECRET:?Set WORKER_SECRET}
       - NODE_ENV=production
       - APP_URL=http://web:3000
-      - PYTHON_BACKEND_URL=http://ml-backend:8000
       - DATABASE_URL=${DATABASE_URL}
       - DIRECT_URL=${DIRECT_URL}
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_SECRET_KEY=${SUPABASE_SECRET_KEY}
       - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
       - NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_REGION=${AWS_REGION:-us-east-1}
-      - AWS_S3_BUCKET=${AWS_S3_BUCKET:-barrierlens-audit-artifacts-us-east-1}
       - ALLOW_PRIVATE_TARGETS=false
-      - BARRIERLENS_AGENT_POLICY=${BARRIERLENS_AGENT_POLICY:-}
     healthcheck:
       disable: true
     depends_on:

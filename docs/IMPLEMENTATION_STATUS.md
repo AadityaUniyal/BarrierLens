@@ -132,3 +132,24 @@ The user chose not to deploy to a paid host. This pass checked every claim in th
 - **Benchmark:** 19 cases, including the new `control-long-footer.html` regression control; 19/19 stable over 3 repeats. Precision is 1.00 in all categories; recall is 1.00 except names (0.67). An intermediate coverage rule that cut unreachable recall to 0.50 was caught by the held-out cases and fixed.
 - **GitHub CI:** all three workflows pass on `18bd85a`. The engine job had never installed Chromium.
 - The authenticated journey now also covers triage of a real finding, HTML/JSON export content, comparison of two runs with findings, and the findings list, using the W3C demo page. It passed on 2026-12-15 against a production build (`next start`, rules policy): all 20 steps passed, including 14 unreachable links on the W3C page, triage, export, two-run compare, the findings list and two-user isolation. Cleanup left no test accounts in the database.
+
+## Phase 6: cut and tell the truth (December 2026)
+
+The roadmap (`docs/ROADMAP.md`) found that a large part of the code affected no result, and that two "trained" components were not trained on real data. This phase removed them.
+
+- **Removed from the audit pipeline:** the LLM router (local model, Bedrock, Groq, Gemini), the action ranker (a LightGBM model fitted to 2,500 rows generated from a hand-written formula), the "conformal" impact model (fixed constants labelled as calibrated), goal deduction, Reflexion memory, set-of-marks badges, trajectory logging, the input fuzzer, the cross-modal divergence score, the exploration graph and state fingerprints, and seven engines that were created but never called.
+- **Deleted:** the optional Python service (`backend/`), 30 library files with no path to a result, their tests and verify scripts, one unused fixture, and the `@aws-sdk/client-bedrock-runtime` dependency. About 13,100 lines; tracked source went from 29,655 to 18,864 lines.
+- **Replaced with rules:**
+  - The observation walk is a fixed key policy (`agent/keyboard-walk.ts`).
+  - Severity is a documented rule per finding kind (`engines/severity.ts`); runs no longer carry a 0–10 score or an interval.
+  - The icon-name check is a rule module (`engines/icon-name-check.ts`) and stays *suspected*.
+- **Removed options that could not be honest:**
+  - `require-goal` and `policy` are gone from the Action and the CI script. No step completes a task, so task success is never claimed.
+  - The run page and compare view show keyboard-sweep coverage instead of "Task goal".
+- **Database:** migration `20261217000001_drop_unused_tables.sql` drops 13 tables no code reads or writes. It is **not applied yet**. Five of those tables hold old rows (`audit_trajectories` 224, `barrier_genomes` 18, `configuration` 9, `llm_calls` 7, `fixes` 1), so it waits for the owner's approval.
+- **Verified:**
+  - TypeScript, lint and the production build pass.
+  - Tests: 22/22 unit, 14/14 security. Four security tests went with the deleted Python service and PR bot.
+  - Engine suites: 75/75 checks.
+  - Benchmark: 19/19 stable over 3 repeats, with the same counts as before the change.
+- **Not run in this phase:** the authenticated journey, because it writes to the database.
