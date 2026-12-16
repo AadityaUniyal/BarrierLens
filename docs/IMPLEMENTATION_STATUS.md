@@ -146,7 +146,7 @@ The roadmap (`docs/ROADMAP.md`) found that a large part of the code affected no 
 - **Removed options that could not be honest:**
   - `require-goal` and `policy` are gone from the Action and the CI script. No step completes a task, so task success is never claimed.
   - The run page and compare view show keyboard-sweep coverage instead of "Task goal".
-- **Database:** migration `20261217000001_drop_unused_tables.sql` drops 13 tables no code reads or writes. It is **not applied yet**. Five of those tables hold old rows (`audit_trajectories` 224, `barrier_genomes` 18, `configuration` 9, `llm_calls` 7, `fixes` 1), so it waits for the owner's approval.
+- **Database:** migration `20261217000001_drop_unused_tables.sql` drops 13 tables no code reads or writes. Five of them held old rows from the removed features (`audit_trajectories` 224, `barrier_genomes` 18, `configuration` 9, `llm_calls` 7, `fixes` 1). With the owner's approval it was applied on 2026-12-17 in one transaction. Afterwards none of the 13 tables exist; the 15 tables the health probe requires are present; `verify-nonpersistent-audit` and `verify-database-foundation` pass. Dropping `states` also removed the unused `steps.state_id` foreign key.
 - **Verified:**
   - TypeScript, lint and the production build pass.
   - Tests: 22/22 unit, 14/14 security. Four security tests went with the deleted Python service and PR bot.
