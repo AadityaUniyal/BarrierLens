@@ -39,15 +39,17 @@ under you.
 For each page:
 
 - **Keyboard sweep.** Every reachable control is found by walking Tab, Shift+Tab and arrow keys. Focus
-  cycles that never return to the document are reported as traps (*proven*, with the keys that
-  reproduce them). Operable controls the walk never reaches are reported as unreachable (*observed*).
+  cycles that never return to the document are reported as traps. Each trap is replayed from page load
+  in a fresh browser, its key sequence is shortened by delta debugging, and it stays *proven* only if
+  the shortest sequence reproduces it 3 times out of 3. Operable controls the walk never reaches are reported as unreachable (*observed*).
 - **Dialog containment probe.** Open dialogs are checked for Tab containment and for whether Escape or a
   close control releases focus.
 - **Names and announcements.** Controls with an empty computed name, and DOM changes that neither a live
   region nor a focus move announces.
 
-A short observation walk then presses Tab, Enter and Escape by a fixed rule for up to `max-steps`
-steps, and the same detectors observe what changes.
+A short observation walk then presses keys by a fixed rule for up to `max-steps` steps (Enter once on
+each focused button, Escape after three Tabs, otherwise Tab), and the same detectors observe what
+changes.
 
 ## Inputs
 
@@ -61,10 +63,19 @@ steps, and the same detectors observe what changes.
 | `max-steps` | `6` | Observation-walk steps per page (1–12) |
 | `comment` | `false` | Create one PR comment and update it on later pushes |
 | `allow-private-targets` | `true` | Allow `localhost` and private addresses (the runner is yours) |
-| `report-dir` | `barrierlens-report` | Where `report.json`, `junit.xml` and `summary.md` go |
+| `report-dir` | `barrierlens-report` | Where `report.json`, `junit.xml`, `summary.md` and `regression-tests/` go |
 
-The outputs are `passed`, `findings`, `blocking` and `report` (the path to `report.json`). The job
-summary shows a table per page and a Playwright script that replays the recorded keys.
+The outputs are `passed`, `findings`, `blocking` and `report` (the path to `report.json`). For each
+page, the job summary and pull request comment show:
+
+- a table of findings;
+- for each trap, the keys from page load, how many fresh-browser replays reproduced it, and a
+  focus-path diagram (Mermaid, which GitHub renders);
+- the exported Playwright regression tests.
+
+`regression-tests/page-N.spec.ts` holds one test per trap, unreachable control and empty name. Each
+fails while the barrier exists and passes once it is fixed, so you can add the file to your own suite.
+`examples/demo-site/` is a page with three barriers, its fixed version and a workflow to try this on.
 
 ## Evidence tiers and what can fail a check
 
@@ -73,8 +84,10 @@ summary shows a table per page and a Playwright script that replays the recorded
   reached).
 - *suspected*: a heuristic judgement. This covers the focus-order heuristic (DOM order compared
   with layout position) and the icon-keyword name check. These findings are reported but do not fail
-  the check unless you set `min-trust: suspected`. On the labelled control pages, the focus-order
-  heuristic fires on two of three accessible pages, so it is advisory for a reason.
+  the check unless you set `min-trust: suspected`. The focus-order heuristic compares the observed Tab
+  order with a top-to-bottom, left-to-right reading of the boxes. It reported nothing on the seven
+  accessible control pages, but multi-column layouts can read differently from that rule, so it stays
+  advisory.
 
 ## Only failing on regressions
 
@@ -94,6 +107,6 @@ baseline. The gate policy has unit tests in `tests/engines/ci-gate.test.ts`.
 
 - It tests the pages you list, in one viewport, without signing in. Flows behind authentication need
   a page that is reachable in the job.
-- Benchmark numbers come from 18 small labelled pages. They show the detectors behave as intended on
+- Benchmark numbers come from 19 small labelled pages. They show the detectors behave as intended on
   those patterns; they are not an estimate of accuracy on arbitrary sites.
 - It does not replace testing with screen readers and other assistive technology.

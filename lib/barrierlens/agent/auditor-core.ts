@@ -8,6 +8,7 @@ import { EXTRACT_AX_NODES_SCRIPT, SerializedAXNode } from '../cdp/ax-serializer'
 import { severityFor } from '../engines/severity';
 import { IconNameCheck } from '../engines/icon-name-check';
 import { nextWalkAction } from './keyboard-walk';
+import { proveTrap, type TrapTarget } from '../replay/trap-proof';
 import { extractCDPAXTree } from '../cdp/cdp-ax-extractor';
 import { AxeBaselineRunner } from '../engines/axe-baseline-runner';
 import { runKeyboardSweep, probeContainment } from '../engines/keyboard-sweep';
@@ -131,84 +132,90 @@ export class AuditorCore {
 
     try {
       browser = await BrowserProvider.getBrowser({ headless: true });
-      context = await browser.newContext({
-        serviceWorkers: 'block',
-        viewport: persona === 'low_vision' ? { width: 320, height: 568 } : { width: 1280, height: 800 },
-        // Identify honestly: the browser's own user agent plus a product token. A hard-coded desktop
-        // Chrome string that disagrees with the real browser is what bot checks flag (W3C served a
-        // challenge to it, and the real page to this).
-        userAgent: `${await browserUserAgent(browser)} BarrierLens-Auditor/1.0`,
-        locale: 'en-US',
-        extraHTTPHeaders: sessionOptions?.extraHeaders || undefined
-      });
+      const activeBrowser = browser;
+      // Every context gets the same egress checks. Trap proofs open new contexts with this.
+      const openContext = async (): Promise<BrowserContext> => {
+        const ctx = await activeBrowser.newContext({
+          serviceWorkers: 'block',
+          viewport: persona === 'low_vision' ? { width: 320, height: 568 } : { width: 1280, height: 800 },
+          // Identify honestly: the browser's own user agent plus a product token. A hard-coded desktop
+          // Chrome string that disagrees with the real browser is what bot checks flag (W3C served a
+          // challenge to it, and the real page to this).
+          userAgent: `${await browserUserAgent(activeBrowser)} BarrierLens-Auditor/1.0`,
+          locale: 'en-US',
+          extraHTTPHeaders: sessionOptions?.extraHeaders || undefined
+        });
 
-      const targetOrigin = new URL(targetUrl).origin;
-      const validatedHostCache = new Map<string, Promise<boolean>>();
-      const MAX_VALIDATED_HOSTS = 500;
+        const targetOrigin = new URL(targetUrl).origin;
+        const validatedHostCache = new Map<string, Promise<boolean>>();
+        const MAX_VALIDATED_HOSTS = 500;
 
-      // Validate every browser request, including redirects and subresources.
-      // Per-audit host memoization avoids redundant DNS lookups across subresources,
-      // while still checking scheme, credentials, and private/blocked targets.
-      // Deployment-level egress rules are still required against DNS rebinding.
-      await context.route('**/*', async route => {
-        try {
-          const reqUrl = route.request().url();
-          if (!reqUrl || reqUrl.startsWith('//') || reqUrl.includes('\\') || /[\u0000-\u001f\u007f]/.test(reqUrl)) {
-            await route.abort('blockedbyclient');
-            return;
-          }
-
-          let parsed: URL;
+        // Validate every browser request, including redirects and subresources.
+        // Per-audit host memoization avoids redundant DNS lookups across subresources,
+        // while still checking scheme, credentials, and private/blocked targets.
+        // Deployment-level egress rules are still required against DNS rebinding.
+        await ctx.route('**/*', async route => {
           try {
-            parsed = new URL(reqUrl);
+            const reqUrl = route.request().url();
+            if (!reqUrl || reqUrl.startsWith('//') || reqUrl.includes('\\') || /[\u0000-\u001f\u007f]/.test(reqUrl)) {
+              await route.abort('blockedbyclient');
+              return;
+            }
+
+            let parsed: URL;
+            try {
+              parsed = new URL(reqUrl);
+            } catch {
+              await route.abort('blockedbyclient');
+              return;
+            }
+
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
+              await route.abort('blockedbyclient');
+              return;
+            }
+
+            const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+            if (!hostname) {
+              await route.abort('blockedbyclient');
+              return;
+            }
+
+            let hostAllowedPromise = validatedHostCache.get(hostname);
+            if (!hostAllowedPromise) {
+              if (validatedHostCache.size >= MAX_VALIDATED_HOSTS) {
+                const oldestHost = validatedHostCache.keys().next().value;
+                if (oldestHost !== undefined) {
+                  validatedHostCache.delete(oldestHost);
+                }
+              }
+              hostAllowedPromise = resolvePublicTargetUrl(parsed.origin, targetOrigin).then(
+                () => true,
+                () => false
+              );
+              validatedHostCache.set(hostname, hostAllowedPromise);
+            }
+
+            if (await hostAllowedPromise) {
+              await route.continue();
+            } else {
+              await route.abort('blockedbyclient');
+            }
           } catch {
             await route.abort('blockedbyclient');
-            return;
           }
+        });
 
-          if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) {
-            await route.abort('blockedbyclient');
-            return;
+        if (sessionOptions?.cookies && sessionOptions.cookies.length > 0) {
+          try {
+            await ctx.addCookies(sessionOptions.cookies);
+          } catch (cookieErr: any) {
+            console.warn('[AuditorCore] Cookie injection note:', cookieErr.message);
           }
-
-          const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
-          if (!hostname) {
-            await route.abort('blockedbyclient');
-            return;
-          }
-
-          let hostAllowedPromise = validatedHostCache.get(hostname);
-          if (!hostAllowedPromise) {
-            if (validatedHostCache.size >= MAX_VALIDATED_HOSTS) {
-              const oldestHost = validatedHostCache.keys().next().value;
-              if (oldestHost !== undefined) {
-                validatedHostCache.delete(oldestHost);
-              }
-            }
-            hostAllowedPromise = resolvePublicTargetUrl(parsed.origin, targetOrigin).then(
-              () => true,
-              () => false
-            );
-            validatedHostCache.set(hostname, hostAllowedPromise);
-          }
-
-          if (await hostAllowedPromise) {
-            await route.continue();
-          } else {
-            await route.abort('blockedbyclient');
-          }
-        } catch {
-          await route.abort('blockedbyclient');
         }
-      });
-
-      if (sessionOptions?.cookies && sessionOptions.cookies.length > 0) {
-        try {
-          await context.addCookies(sessionOptions.cookies);
-        } catch (cookieErr: any) {
-          console.warn('[AuditorCore] Cookie injection note:', cookieErr.message);
-        }
-      }
+        return ctx;
+      };
+      context = await openContext();
 
       page = await context.newPage();
       const auditPage = page;
@@ -255,6 +262,7 @@ export class AuditorCore {
       // the exploration agent (or a model) happened to choose, so every page gets the same walk.
       try {
         const sweep = await runKeyboardSweep(page);
+        kendallTauResult = sweep.focusOrderTau ?? undefined;
         coverage = { keyboardSweep: sweep.complete ? 'complete' : 'partial', forwardPresses: sweep.forwardPresses, pressLimit: sweep.pressLimit };
         onProgress?.({ type: 'status', data: { stage: 'keyboard_sweep', reached: sweep.reachedCount, candidates: sweep.candidateCount, complete: sweep.complete } });
         if (!sweep.complete) {
@@ -377,16 +385,15 @@ export class AuditorCore {
       }));
 
       focusNodes.forEach(n => this.focusGraph.addNode(n));
-      kendallTauResult = this.focusGraph.calculateKendallTau(focusNodes);
-
-      if (!kendallTauResult.isAcceptable) {
+      // Tab order (observed in the sweep) against reading order. Fewer than 4 controls give too few pairs to judge.
+      if (kendallTauResult && !kendallTauResult.isAcceptable && kendallTauResult.focusOrder.length >= 4) {
         const tauFinding: BarrierFinding = {
           id: crypto.randomUUID(),
           runId,
           stepIdx: 0,
           persona,
           kind: 'low_kendall_tau',
-          // Heuristic: DOM order against box position, not an observed Tab walk, and not benchmarked.
+          // Heuristic: the observed Tab order against a top-to-bottom, left-to-right reading of the boxes. Not benchmarked.
           trustTier: 'suspected',
           wcagRules: ['WCAG 1.3.2 Meaningful Sequence', 'WCAG 2.4.3 Focus Order'],
           severity: severityFor('low_kendall_tau'),
@@ -525,10 +532,12 @@ export class AuditorCore {
       // -------------------------------------------------------------
       let previousActiveSelector = '';
       const probedDialogs = new Set<string>();
+      const activated = new Set<string>();
 
       for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
         await sessionOptions?.checkCancellation?.();
-        const walk = nextWalkAction(keyHistory, previousActiveSelector);
+        const walk = nextWalkAction(keyHistory, previousActiveSelector, activated);
+        if (walk.key === 'Enter') activated.add(previousActiveSelector);
         const decision = { action: walk.action, key: walk.key, thought: walk.reason, tierUsed: 0 as const };
         tierMix.rules++;
 
@@ -732,6 +741,8 @@ export class AuditorCore {
                 targetSelector: openDialog,
                 trappedComponent: probe.visited,
                 keysTried: probe.keysTried,
+                // Keys from page load to the open dialog; the proof stage minimises them.
+                walkKeys: [...keyHistory],
                 escapeResult: probe.escapeResult
               }
             };
@@ -760,6 +771,18 @@ export class AuditorCore {
 
         previousActiveSelector = currentActive;
       }
+
+      // Trap proofs: shrink each trap's keys with ddmin and replay the result in new contexts.
+      await this.proveTraps(findings, async () => {
+        const proofContext = await openContext();
+        const proofPage = await proofContext.newPage();
+        proofPage.once('close', () => { proofContext.close().catch(() => {}); });
+        await proofPage.addInitScript({ content: 'window.__name = window.__name || function (fn) { return fn; };' });
+        await proofPage.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await proofPage.waitForTimeout(1000);
+        if (sessionOptions?.bypassConsent !== false) await this.autoBypassConsentBanners(proofPage);
+        return proofPage;
+      }, onProgress, sessionOptions?.checkCancellation);
 
     } catch (err: any) {
       const stageError = err instanceof Error ? err : new Error(String(err));
@@ -919,6 +942,39 @@ export class AuditorCore {
    * GDPR overlays (OneTrust, Cookiebot, TrustArc, etc.) and promotional popups
    * so they do not artificially obstruct assistive keyboard and screen reader traversal.
    */
+  /**
+   * Minimise and verify every keyboard trap. A trap keeps the "proven" tier only when its minimal key
+   * sequence reproduces it from a fresh page load on every verification attempt.
+   */
+  private async proveTraps(
+    findings: BarrierFinding[],
+    openPage: () => Promise<Page>,
+    onProgress?: (event: { type: 'step' | 'finding' | 'complete' | 'status'; data: any }) => void | Promise<unknown>,
+    checkCancellation?: () => Promise<void>,
+  ): Promise<void> {
+    for (const finding of findings) {
+      if (finding.kind !== 'keyboard_trap' || !finding.certificate) continue;
+      await checkCancellation?.();
+      const fromDialog = finding.evidence?.source === 'dialog_probe';
+      const keys: string[] = fromDialog ? (finding.evidence.walkKeys ?? []) : finding.certificate.reproducingKeySequence;
+      const target: TrapTarget = fromDialog
+        ? { container: finding.evidence.targetSelector, checkEscape: true }
+        : { members: finding.certificate.componentNodeIds };
+      const proof = await proveTrap(openPage, keys, target, { budget: 24, verifyAttempts: 3 });
+      finding.evidence = { ...finding.evidence, reproduction: proof };
+      const { attempts, reproduced } = proof.verification;
+      if (attempts > 0 && reproduced === attempts) {
+        finding.certificate.reproducingKeySequence = proof.minimalKeys;
+        finding.certificate.keySequence = proof.minimalKeys;
+        finding.summary = `${finding.summary} From a fresh page load, ${proof.minimalKeys.length ? `the keys ${proof.minimalKeys.join(', ')} lead` : 'page load leads'} into the trap; it reproduced ${reproduced} of ${attempts} times.`;
+      } else {
+        finding.trustTier = 'observed';
+        finding.summary = `${finding.summary} The trap did not reproduce from a fresh page load on every attempt (${reproduced} of ${attempts}), so it is reported as observed rather than proven.`;
+      }
+      await onProgress?.({ type: 'status', data: { stage: 'trap_proof', findingId: finding.id, keys: proof.minimalKeys.length, reproduced, attempts } });
+    }
+  }
+
   private async autoBypassConsentBanners(
     page: Page,
     onProgress?: (event: { type: 'step' | 'finding' | 'complete' | 'status'; data: any }) => void

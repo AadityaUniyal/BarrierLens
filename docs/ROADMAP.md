@@ -116,8 +116,8 @@ Models are only as credible as their data. Reviewers will ask these questions fi
 
 | Phase | Weeks | Work | Exit criterion |
 |---|---|---|---|
-| **6. Cut and tell the truth** | 1 | Delete unused engines, ML stubs, `backend/`, unreachable files; migration to drop unused tables; one linear pipeline in `AuditorCore`; transparent severity rule | No unreachable modules; every README claim links to a test or benchmark row |
-| **7. Proof (F1 + F5 output)** | 2 | ddmin minimisation, verified reproduction, exported Playwright tests, PR comment with focus-path image, public demo repository with a failing PR | The exported test fails before the fix and passes after it, for every corpus trap |
+| **6. Cut and tell the truth** (done) | 1 | Delete unused engines, ML stubs, `backend/`, unreachable files; migration to drop unused tables; one linear pipeline in `AuditorCore`; transparent severity rule | No unreachable modules; every README claim links to a test or benchmark row |
+| **7. Proof (F1 + F5 output)** (done; demo repository not yet published) | 2 | ddmin minimisation, verified reproduction, exported Playwright tests, PR comment with focus-path image, public demo repository with a failing PR | The exported test fails before the fix and passes after it, for every corpus trap |
 | **8. Data** | 2 | Real-site corpus, labelling view, domain-split dataset, rule baselines measured | Labelled dataset committed (snapshots plus labels), baseline table in `BENCHMARK.md` |
 | **9. Trained models (F2 + F4)** | 2–3 | Interactivity classifier, name-quality classifier, cause attribution, model cards | Each model beats its rule baseline on held-out domains, or the result is reported as negative |
 | **10. State Explorer (F3)** | 2 | Bounded state BFS, persisted state graph, dialog checks per state | Recall on new interaction-gated corpus cases is measured and reported |

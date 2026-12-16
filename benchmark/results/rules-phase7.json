@@ -1,0 +1,615 @@
+{
+  "policy": "rules",
+  "split": "all",
+  "repeats": 3,
+  "maxSteps": 15,
+  "cases": 19,
+  "durationSeconds": 719,
+  "stability": "19/19 cases gave identical scored results on every repeat",
+  "errors": 0,
+  "metrics": {
+    "trap": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "unreachable": {
+      "tp": 12,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "name": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1,
+      "recall": 0.667,
+      "f1": 0.8
+    },
+    "silent": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    }
+  },
+  "results": [
+    {
+      "file": "trap-dialog-no-escape.html",
+      "runs": [
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "trap-editor-tab.html",
+      "runs": [
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "unreachable-div-button.html",
+      "runs": [
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "unreachable-negative-tabindex.html",
+      "runs": [
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "name-icon-controls.html",
+      "runs": [
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "name-play",
+            "name-share"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 3,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "silent-form-error.html",
+      "runs": [
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "silent-cart-toast.html",
+      "runs": [
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-accessible-dialog.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-roving-widgets.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-announced-changes.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-named-controls.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-trap-refocus.html",
+      "runs": [
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "trap"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-unreachable-aria-role.html",
+      "runs": [
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-unreachable-anchor.html",
+      "runs": [
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "unreachable"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-name-icon-font.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "name"
+          ],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "name"
+          ],
+          "unscored": 1,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [
+            "name"
+          ],
+          "unscored": 1,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-silent-results.html",
+      "runs": [
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [
+            "silent"
+          ],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-control-native.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "holdout-control-disclosure.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    },
+    {
+      "file": "control-long-footer.html",
+      "runs": [
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        },
+        {
+          "tp": [],
+          "fp": [],
+          "fn": [],
+          "unscored": 0,
+          "steps": 15
+        }
+      ]
+    }
+  ]
+}

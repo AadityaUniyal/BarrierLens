@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fixed: Unreachable: link without href</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}</style></head><body>
+<main><h1>Orders</h1><p>Order 1042 shipped.</p>
+<button id="track">Track parcel</button>
+<a class="btn" id="invoice" href="#invoice" data-bench="unreachable">Download invoice</a></main>
+<script>document.getElementById('invoice').addEventListener('click',()=>{location.hash='#invoice';});</script>
+</body></html>

@@ -34,7 +34,7 @@ inputs:
     description: Allow localhost and private addresses, so pages served inside the job can be audited. The runner is yours, so this is on by default.
     default: 'true'
   report-dir:
-    description: Directory for report.json, junit.xml and summary.md, relative to the workspace.
+    description: Directory for report.json, junit.xml, summary.md and regression-tests/ (one Playwright file per page), relative to the workspace.
     default: barrierlens-report
 
 outputs:

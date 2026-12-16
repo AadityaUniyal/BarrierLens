@@ -36,7 +36,10 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
    announcements and focus changes (`cdp/observer-script.ts`).
 3. **Deterministic keyboard sweep** (`engines/keyboard-sweep.ts`), before the observation walk:
    - Walk the page with Tab, Shift+Tab and arrow keys to build a focus graph
-     (`engines/focus-graph.ts`).
+     (`engines/focus-graph.ts`). After each key press the walk waits for the page's queued timers and
+     the next animation frame (`setTimeout`, then `requestAnimationFrame`, then `setTimeout(0)`) before
+     reading focus. Without that wait, a page that moves focus in a `setTimeout(0)` handler is read
+     before it acts, and a refocus trap was missed in 1 of 3 runs.
    - **Traps:** find strongly connected components (Tarjan) of the Tab and Shift+Tab edges. A
      component counts as a trap only when focus never left to the document during the walk and the
      walk ended inside a cycle. Without that guard, pressing Tab and Shift+Tab makes any page one
@@ -48,11 +51,14 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
    - **Unreachable controls:** elements that are operable, because of their role or a click listener
      found through the Chrome DevTools Protocol, but that the walk never focused. Members of a roving
      tabindex group and of radio groups are excluded, because they are reached with arrow keys.
+   - **Focus order (suspected):** Kendall τ between the Tab order the sweep observed and a
+     top-to-bottom, left-to-right reading of the same controls' boxes, in document coordinates.
+     Computed only for complete sweeps, and reported only below 0.6 with at least four controls.
 4. **Static checks.** axe-core runs as a baseline, and controls with an empty computed accessible
    name are reported.
 5. **Observation walk.** Up to `maxSteps` key presses chosen by a fixed policy
-   (`agent/keyboard-walk.ts`): Tab forward, Enter on a focused button, and Escape after three Tabs in a
-   row. The same page always gets the same presses, so runs can be reproduced and compared. No model
+   (`agent/keyboard-walk.ts`): Enter on a focused button not yet activated, Escape after three Tabs
+   in a row, otherwise Tab forward. The same page always gets the same presses, so runs can be reproduced and compared. No model
    is called. The walk exists to trigger state changes; the goal text is stored with the run as a note
    and does not steer the walk.
    - After each step:
@@ -60,14 +66,23 @@ browser ──▶ web (Next.js) ──enqueue──▶ Postgres ◀──claim /
        releases focus;
      - a DOM change that neither a live region nor a focus move announced is reported as a silent
        change.
-6. **Persistence.** The run, its steps and findings are saved to Postgres. If saving fails, the job
+6. **Trap proof** (`replay/trap-proof.ts`). Every keyboard trap is replayed from page load in a new
+   browser context:
+   - An oracle presses a key sequence, then checks that focus stays inside the trap through Tab and
+     Shift+Tab (and Escape for a dialog).
+   - Delta debugging (Zeller's *ddmin*, at most 24 oracle calls) shortens the sequence to one where
+     removing any single key stops the trap from reproducing.
+   - The shortest sequence is replayed 3 more times. If all 3 reproduce, the trap stays *proven* and
+     the certificate carries the shorter keys. Otherwise it is downgraded to *observed*, and the
+     summary says how many replays reproduced it.
+7. **Persistence.** The run, its steps and findings are saved to Postgres. If saving fails, the job
    reports an error and the run is not marked complete.
 
 ## Evidence tiers
 
 | Tier | Meaning | Examples |
 |---|---|---|
-| proven | Reproducible from page load with a recorded key sequence, or read directly from the browser | keyboard traps (focus cycles and dialogs with no way out); empty computed names |
+| proven | Reproducible from page load with a recorded key sequence, or read directly from the browser | keyboard traps (focus cycles and dialogs with no way out) that reproduced in 3 of 3 fresh-browser replays; empty computed names |
 | observed | Measured in the browser during the run | unreachable controls; silent changes; axe-core violations |
 | suspected | Heuristic judgement | focus order compared with layout position (Kendall τ); icon-keyword name check |
 
@@ -90,8 +105,17 @@ axe-core findings keep axe's own impact rating.
 - **Run diff** (`diff/run-diff.ts`): a finding's identity is its kind plus its element; for a trap,
   the set of elements in the cycle. Two runs of the same target therefore separate into new,
   resolved and still-present findings.
-- **Replay** (`replay/reproduction.ts`): turns the recorded steps into a Playwright test.
-- **Export**: a JSON report, and a printable HTML report served with a restrictive
+- **Replay** (`replay/reproduction.ts`): turns the recorded steps into a Playwright script.
+- **Regression tests** (`replay/regression-tests.ts`): one Playwright test per trap, unreachable
+  control and empty name. Each test asserts the accessible behaviour (focus can leave, Tab reaches the
+  control, the control has a name), so it fails while the barrier exists and passes once it is fixed.
+  Values from the page are written with `JSON.stringify`, so a selector cannot break out of the
+  generated code. `npm run test:exports` audits each corpus barrier page and a fixed copy
+  (`benchmark/fixed/`), runs the exported tests on both, and requires fail-then-pass.
+- **Focus-path diagram** (`ci/focus-path.ts`): a Mermaid flowchart of a trap (keys from page load,
+  then the cycle) in the CI summary and pull request comment. GitHub renders Mermaid, so no image
+  hosting is needed. Page selectors are reduced to a safe character set before they go into labels.
+- **Export**: a JSON report, the regression tests as a `.spec.ts` file (`?format=playwright`), and a printable HTML report served with a restrictive
   Content-Security-Policy.
 
 ## Interfaces

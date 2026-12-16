@@ -1,5 +1,6 @@
 import { diffRuns, findingFingerprint, findingLocation } from '../diff/run-diff';
-import { reproductionScript } from '../replay/reproduction';
+import { regressionSpec } from '../replay/regression-tests';
+import { focusPathMermaid } from './focus-path';
 import type { AuditRun, BarrierFinding, TrustTier } from '../types';
 
 /**
@@ -137,6 +138,12 @@ export function renderJunit(gate: GateResult, results: PageResult[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="BarrierLens">\n${suites.join('\n')}\n</testsuites>\n`;
 }
 
+/** A code fence longer than any backtick run in the content, so page text cannot close it early. */
+function fenceOf(content: string): string {
+  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+  return '`'.repeat(Math.max(3, longest + 1));
+}
+
 export const REPORT_MARKER = '<!-- barrierlens-report -->';
 
 /** Markdown for the job summary and the (single, updated-in-place) pull request comment. */
@@ -177,16 +184,29 @@ export function renderMarkdown(gate: GateResult, results: PageResult[], options:
       lines.push(`| ${status} | \`${f.kind}\` | ${f.severity} | ${f.trustTier} | ${escapeCell(f.wcagRules.join(', ') || '-')} | \`${escapeCell(findingLocation(f))}\` | ${escapeCell(f.title)} |`);
     }
     lines.push('');
-    const keys = page.findings.flatMap((f) => {
+    for (const f of page.findings) {
+      if (f.kind !== 'keyboard_trap') continue;
       const sequence: unknown = f.certificate?.reproducingKeySequence ?? f.evidence?.reproducingKeySequence;
-      return Array.isArray(sequence) && sequence.length ? [`- \`${f.kind}\` at \`${escapeCell(findingLocation(f))}\`: ${sequence.join(' → ')}`] : [];
-    });
-    if (keys.length) lines.push('Keys that reproduce the trap from page load:', '', ...keys, '');
+      const proof = f.evidence?.reproduction as { minimalKeys?: string[]; originalKeys?: string[]; verification?: { attempts: number; reproduced: number } } | undefined;
+      lines.push(`**Keyboard trap at \`${escapeCell(findingLocation(f))}\`**`, '');
+      if (Array.isArray(sequence) && sequence.length) lines.push(`Keys from page load: ${sequence.join(' → ')}`, '');
+      if (proof?.verification) {
+        const shrunk = proof.originalKeys && proof.minimalKeys && proof.minimalKeys.length < proof.originalKeys.length
+          ? ` (reduced from ${proof.originalKeys.length} keys by delta debugging)`
+          : '';
+        lines.push(`Replayed in a fresh browser: reproduced ${proof.verification.reproduced} of ${proof.verification.attempts} times${shrunk}.`, '');
+      }
+      const diagram = focusPathMermaid(f);
+      if (diagram) lines.push('```mermaid', diagram, '```', '');
+    }
     const run = results.find((r) => r.url === page.url)?.run;
-    if (run?.steps?.length) {
-      lines.push('<details><summary>Replay the recorded journey with Playwright</summary>', '', '```ts', reproductionScript(run).trimEnd(), '```', '', '</details>', '');
+    if (run) {
+      const { spec, exported } = regressionSpec(run);
+      if (exported) {
+        lines.push(`<details><summary>${exported} Playwright regression test${exported === 1 ? '' : 's'} (fail until the barrier is fixed)</summary>`, '', fenceOf(spec) + 'ts', spec.trimEnd(), fenceOf(spec), '', '</details>', '');
+      }
     }
   }
-  lines.push('Evidence tiers: *proven* comes with a reproducing key sequence, *observed* was measured in the browser, *suspected* is a model judgement and does not fail the check by default.');
+  lines.push('Evidence tiers: *proven* comes with a reproducing key sequence, *observed* was measured in the browser, *suspected* is a rule-based guess and does not fail the check by default.');
   return lines.join('\n') + '\n';
 }

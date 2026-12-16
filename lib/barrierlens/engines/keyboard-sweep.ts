@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from 'playwright';
 import { FocusGraphEngine } from './focus-graph';
-import type { TrapCertificate } from '../types';
+import type { KendallTauMetric, TrapCertificate } from '../types';
 
 /**
  * Deterministic keyboard sweep: the same page always gets the same key presses, so trap and
@@ -27,6 +27,11 @@ export interface SweepResult {
   candidateCount: number;
   keyPresses: number;
   focusOrder: string[];
+  /**
+   * Kendall tau between the observed Tab order and the visual reading order of the same controls.
+   * Null when the sweep was partial: a truncated order says nothing about the page's order.
+   */
+  focusOrderTau: KendallTauMetric | null;
   /**
    * False when the walk ran out of key presses before settling (very long pages). Trap and
    * unreachable-control results are then withheld rather than inferred from a partial graph.
@@ -257,6 +262,7 @@ export async function runKeyboardSweep(page: Page): Promise<SweepResult> {
     candidateCount: collected.candidateCount + collected.pointer.length,
     keyPresses: traversal.edges.length,
     focusOrder: graph.getFocusOrder().map((node) => node.id),
+    focusOrderTau: complete ? graph.calculateKendallTau(graph.getFocusOrder().filter((node) => node.box.width > 0 && node.box.height > 0)) : null,
   };
 }
 

@@ -83,7 +83,8 @@ test('with a baseline only new findings can fail, and resolved ones are counted'
   assert.ok(md.startsWith(REPORT_MARKER), 'marker lets the comment be updated in place');
   assert.match(md, /1 new, 1 still present, 1 resolved/);
   assert.match(md, /\| Known \|/);
-  assert.match(md, /page\.keyboard\.press\("Tab"\)/, 'includes the reproduction script');
+  assert.match(md, /Playwright regression test/, 'includes the exported regression tests');
+  assert.match(md, /toBeAttached/);
 });
 
 test('JUnit escapes markup and marks below-threshold findings as skipped', () => {
@@ -101,4 +102,34 @@ test('a partial keyboard sweep is called out so missing findings are not read as
   assert.match(md, /Keyboard sweep incomplete: the page needed more than 200 Tab presses/);
   const complete = [{ url: 'http://localhost/', run: run([], { coverage: { keyboardSweep: 'complete' } }) }];
   assert.doesNotMatch(renderMarkdown(evaluateGate(complete, defaults), complete, defaults), /Keyboard sweep/);
+});
+
+test('a proven trap shows its replay result, a focus-path diagram and an exported test', () => {
+  const trap = finding({
+    id: 't1',
+    kind: 'keyboard_trap',
+    trustTier: 'proven',
+    severity: 'critical',
+    title: 'Keyboard trap',
+    certificate: {
+      detected: true,
+      trapType: 'sink_scc',
+      componentNodeIds: ['#editor', '#bold'],
+      entryNodeId: '#editor',
+      reproducingKeySequence: ['Tab', 'Tab'],
+      keySequence: ['Tab', 'Tab'],
+      cycleNodes: ['#editor', '#bold'],
+      cycleTransitions: [{ from: '#editor', key: 'Tab', to: '#bold' }, { from: '#bold', key: 'Tab', to: '#editor' }],
+      testedEscape: false,
+      proofExplanation: '',
+      timestamp: '2026-12-17T00:00:00.000Z',
+    },
+    evidence: { reproduction: { originalKeys: ['Tab', 'Tab', 'Tab', 'Tab'], minimalKeys: ['Tab', 'Tab'], verification: { attempts: 3, reproduced: 3 } } },
+  });
+  const results = [{ url: 'http://localhost/', run: run([trap]) }];
+  const md = renderMarkdown(evaluateGate(results, defaults), results, defaults);
+  assert.match(md, /reproduced 3 of 3 times \(reduced from 4 keys by delta debugging\)/);
+  assert.match(md, /```mermaid\nflowchart LR/);
+  assert.match(md, /start\(\["Page load"\]\) -->\|"Tab ×2"\| n0/);
+  assert.match(md, /1 Playwright regression test /);
 });

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lantern Books</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #1d1d1f; }
+    header, main { max-width: 44rem; margin: 0 auto; padding: 1rem 1.5rem; }
+    nav a { margin-right: 1rem; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+    .btn { display: inline-block; padding: .5rem 1rem; border: 1px solid #333; border-radius: 6px; background: #f2f2f2; cursor: pointer; font: inherit; }
+    .dialog { border: 2px solid #333; border-radius: 8px; padding: 1rem; margin: 1rem 0; background: #fff; }
+    [hidden] { display: none; }
+    .icon { width: 1.5rem; height: 1.5rem; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Main"><a href="#books">Books</a><a href="#about">About</a></nav>
+  </header>
+  <main>
+    <h1>Lantern Books</h1>
+
+    <section class="card" id="books">
+      <h2>The Quiet Harbour</h2>
+      <p>A novel about a lighthouse keeper.</p>
+      <!-- Barrier 1: a div that only responds to clicks. Tab never reaches it. -->
+      <div class="btn" id="add-to-cart">Add to cart</div>
+      <!-- Barrier 2: an icon-only button with no accessible name. -->
+      <button class="btn" id="wishlist"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21l-8-8a5 5 0 017-7l1 1 1-1a5 5 0 017 7z"/></svg></button>
+    </section>
+
+    <button class="btn" id="open-newsletter">Join the newsletter</button>
+    <!-- Barrier 3: a dialog that keeps Tab inside it and ignores Escape, with no close button. -->
+    <div class="dialog" id="newsletter" role="dialog" aria-modal="true" aria-labelledby="newsletter-title" hidden>
+      <h2 id="newsletter-title">Join the newsletter</h2>
+      <label>Email <input id="newsletter-email" type="email" autocomplete="email"></label>
+      <button class="btn" id="newsletter-send">Subscribe</button>
+    </div>
+
+    <p id="about">Lantern Books is a demo page for the BarrierLens GitHub Action.</p>
+  </main>
+  <script>
+    document.getElementById('add-to-cart').addEventListener('click', () => alert('Added'));
+    const dialog = document.getElementById('newsletter');
+    const first = document.getElementById('newsletter-email');
+    const last = document.getElementById('newsletter-send');
+    document.getElementById('open-newsletter').addEventListener('click', () => { dialog.hidden = false; first.focus(); });
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      (document.activeElement === last ? first : last).focus();
+    });
+  </script>
+</body>
+</html>

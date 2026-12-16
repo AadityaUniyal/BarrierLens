@@ -323,6 +323,10 @@ function RunView() {
               <Download aria-hidden="true" />
               JSON
             </a>
+            <a className={buttonClasses()} href={`/api/audit/${encodeURIComponent(run.id)}/export?format=playwright`} download={`barrierlens-${run.id}.spec.ts`}>
+              <Download aria-hidden="true" />
+              Playwright tests
+            </a>
             <ButtonLink href={`/dashboard/runs/${encodeURIComponent(run.id)}/compare`}>
               <GitCompare aria-hidden="true" />
               Compare

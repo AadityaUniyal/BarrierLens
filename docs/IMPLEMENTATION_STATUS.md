@@ -153,3 +153,31 @@ The roadmap (`docs/ROADMAP.md`) found that a large part of the code affected no 
   - Engine suites: 75/75 checks.
   - Benchmark: 19/19 stable over 3 repeats, with the same counts as before the change.
 - **Not run in this phase:** the authenticated journey, because it writes to the database.
+
+## Phase 7: proof (December 2026)
+
+- **Trap proofs** (`replay/trap-proof.ts`):
+  - Each keyboard trap is replayed from page load in a new browser context.
+  - An oracle checks that focus stays in the trap through Tab and Shift+Tab, and Escape for dialogs.
+  - Zeller's ddmin (at most 24 oracle calls) shortens the key sequence.
+  - The shortest sequence is replayed 3 times. The trap stays *proven* only if all 3 reproduce; otherwise it becomes *observed* and the summary says why.
+  - The 3 corpus traps were already minimal (2, 3 and 1 keys) and proved 3/3.
+  - On the demo page's dialog trap, ddmin cut the walk's 6 keys to 5.
+- **Timing fix:** the sweep, the oracle and the exported tests wait for queued timers and the next frame after each key press. Before this, the refocus trap was missed in 1 of 3 runs, because focus was read before the page's `setTimeout(0)` handler ran. Afterwards it was found in 6 of 6 runs.
+- **Regression-test export** (`replay/regression-tests.ts`):
+  - One Playwright test per trap, unreachable control and empty name. Each test asserts the accessible behaviour.
+  - Available from the API (`/api/audit/<id>/export?format=playwright`), as a run-page button, and from CI (`regression-tests/page-N.spec.ts`).
+  - `npm run test:exports`: 9/9 exported tests fail on the 8 barrier pages and 9/9 pass on fixed copies.
+- **CI report:** for each trap, the keys from page load, the replay result and a Mermaid focus-path diagram (`ci/focus-path.ts`). The exported tests replace the journey replay script in the summary.
+- **Fixes found with the demo page** (`examples/demo-site/`):
+  - The walk pressed Enter repeatedly on the first button and never opened the newsletter dialog. It now activates each button once, before the Escape check.
+  - The focus-order heuristic compared accessibility-tree extraction order with layout, which produced a false "τ = 0" on a correctly ordered page. It now uses the Tab order the sweep observed, with document-relative boxes, only for complete sweeps and at least 4 controls.
+  - After both fixes, the broken demo page fails with 3 blocking findings (unreachable control, unnamed button, dialog trap). The fixed page passes with 0 findings. Its 3 exported tests fail on the broken page and pass on the fixed one.
+- **Verified:**
+  - TypeScript, lint and build pass.
+  - Tests: 37/37 unit, 14/14 security. The engine suites pass.
+  - Benchmark: 19/19 stable over 3 repeats with unchanged counts (`rules-phase7.json`).
+- **Not done:**
+  - The demo repository is prepared in `examples/demo-site/` but not published; that needs the owner's GitHub account.
+  - The authenticated journey was not run, because it writes to the database.
+

@@ -8,8 +8,8 @@
  *
  * Every flag has an environment variable form (in brackets) so the GitHub Action can pass inputs through.
  *   --url              [BARRIERLENS_URLS, newline/comma separated]  pages to audit (required)
- *   --goal             [BARRIERLENS_GOAL]        journey goal given to the agent
- *   --max-steps        [BARRIERLENS_MAX_STEPS]   agent steps per page, 1-12 (default 6)
+ *   --goal             [BARRIERLENS_GOAL]        note saved with each result
+ *   --max-steps        [BARRIERLENS_MAX_STEPS]   observation-walk steps per page, 1-12 (default 6)
  *   --fail-on          [BARRIERLENS_FAIL_ON]     critical | high | medium | low | none (default high)
  *   --min-trust        [BARRIERLENS_MIN_TRUST]   proven | observed | suspected (default observed)
  *   --baseline         [BARRIERLENS_BASELINE]    earlier JSON report; only new findings can fail
@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AuditorCore } from '../lib/barrierlens/agent/auditor-core';
+import { regressionSpec } from '../lib/barrierlens/replay/regression-tests';
 import { resolvePublicTargetUrl } from '../lib/barrierlens/security/target-policy';
 import {
   evaluateGate,
@@ -120,7 +121,7 @@ async function main() {
   const jsonOut = flag(argv, 'json-out') ?? env.BARRIERLENS_JSON_OUT ?? 'barrierlens-report/report.json';
   const junitOut = flag(argv, 'junit-out') ?? env.BARRIERLENS_JUNIT_OUT ?? 'barrierlens-report/junit.xml';
 
-  console.log(`[barrierlens] ${urls.length} page(s), fail on ${options.failOn} with ${options.minTrust}+ evidence, policy ${env.BARRIERLENS_AGENT_POLICY ?? 'configured'}`);
+  console.log(`[barrierlens] ${urls.length} page(s), fail on ${options.failOn} with ${options.minTrust}+ evidence`);
   const auditor = new AuditorCore();
   const results: PageResult[] = [];
   for (const raw of urls) {
@@ -151,6 +152,16 @@ async function main() {
   writeFile(jsonOut, JSON.stringify(report, null, 2));
   writeFile(junitOut, renderJunit(gate, results));
   writeFile(path.join(path.dirname(jsonOut), 'summary.md'), markdown);
+  // One Playwright file per audited page: each fails while its barriers remain and passes once fixed.
+  const testDir = path.join(path.dirname(jsonOut), 'regression-tests');
+  let exportedTests = 0;
+  results.forEach((r, i) => {
+    if (!r.run) return;
+    const { spec, exported } = regressionSpec(r.run);
+    exportedTests += exported;
+    writeFile(path.join(testDir, `page-${i + 1}.spec.ts`), spec);
+  });
+  if (exportedTests) console.log(`[barrierlens] ${exportedTests} regression test(s) written to ${testDir}`);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, markdown);
   if (env.GITHUB_OUTPUT) {
     const findings = gate.pages.reduce((n, p) => n + p.findings.length, 0);

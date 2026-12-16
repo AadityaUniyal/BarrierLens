@@ -15,6 +15,17 @@ export interface TrapFindingOptions {
   page?: Page;
 }
 
+
+/**
+ * Wait until timers the page queued in response to a key press have run, then one frame. Focus
+ * handlers often move focus in a setTimeout(0) (a field that refocuses itself on blur); reading focus
+ * after a fixed delay alone raced with them on a busy machine.
+ */
+const SETTLE = `new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => setTimeout(resolve, 0)), 0))`;
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(SETTLE).catch(() => {});
+}
+
 export class FocusGraphEngine {
   private nodes: Map<string, FocusNode> = new Map();
   private adjacency: Map<string, string[]> = new Map();
@@ -187,8 +198,9 @@ export class FocusGraphEngine {
 
       const rect = el.getBoundingClientRect();
       const box = {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
+        // Document coordinates, so boxes measured at different scroll positions compare correctly.
+        x: Math.round(rect.x + window.scrollX),
+        y: Math.round(rect.y + window.scrollY),
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       };
@@ -233,8 +245,8 @@ export class FocusGraphEngine {
             '';
           const dRect = descEl.getBoundingClientRect();
           virtualBox = {
-            x: Math.round(dRect.x),
-            y: Math.round(dRect.y),
+            x: Math.round(dRect.x + window.scrollX),
+            y: Math.round(dRect.y + window.scrollY),
             width: Math.round(dRect.width),
             height: Math.round(dRect.height)
           };
@@ -309,6 +321,7 @@ export class FocusGraphEngine {
       await page.keyboard.press('Tab');
       if (stepDelayMs > 0) {
         await page.waitForTimeout(stepDelayMs);
+        await settle(page);
       }
 
       const latencyMs = Math.round(performance.now() - startTime);
@@ -384,6 +397,7 @@ export class FocusGraphEngine {
             await page.keyboard.press(arrowKey);
             if (stepDelayMs > 0) {
               await page.waitForTimeout(stepDelayMs);
+        await settle(page);
             }
             const arrowLatency = Math.round(performance.now() - arrowStart);
             const compositeAfter = await this.getActiveElementSnapshot(page);
@@ -416,6 +430,7 @@ export class FocusGraphEngine {
         await page.keyboard.press('Shift+Tab');
         if (stepDelayMs > 0) {
           await page.waitForTimeout(stepDelayMs);
+        await settle(page);
         }
 
         const shiftLatency = Math.round(performance.now() - shiftStart);

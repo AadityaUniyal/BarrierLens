@@ -1,0 +1,37 @@
+name: Keyboard accessibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write # for the report comment
+
+jobs:
+  barrierlens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Serve the site
+        run: |
+          python3 -m http.server 8080 --directory site &
+          npx --yes wait-on@8 http://localhost:8080 --timeout 30000
+
+      - name: BarrierLens
+        # Pin to a commit SHA or release tag of AadityaUniyal/BarrierLens.
+        uses: AadityaUniyal/BarrierLens@main
+        with:
+          urls: http://localhost:8080/
+          fail-on: high
+          comment: ${{ github.event_name == 'pull_request' }}
+
+      - name: Keep the report and regression tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: barrierlens-report
+          path: barrierlens-report/

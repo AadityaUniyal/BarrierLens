@@ -78,6 +78,27 @@ severity score) and made the observation walk a fixed key policy, the scored res
 (`benchmark/results/rules-phase6.json`). The old rules mode still used a hand-weighted ranker that
 sometimes chose Enter or typed text; replacing it changed no scored outcome on this corpus.
 
+Phase 7 changed four parts of the pipeline:
+
+- the sweep waits for queued timers and the next frame after each key press;
+- every trap is replayed and minimised in a fresh browser, and downgraded unless it reproduces 3 of 3 times;
+- the walk activates each button once, before the Escape check;
+- the focus-order heuristic now uses the observed Tab order.
+
+The scored results are unchanged: 19/19 cases stable over 3 repeats, the same counts, 719 s
+(`benchmark/results/rules-phase7.json`). All three corpus traps were proven 3/3 in the replays.
+
+The focus-order heuristic is *suspected* and not scored, so it was checked separately with the
+CI script:
+
+- On the seven accessible control pages it reported nothing. Before, it fired on two of three,
+  because it compared accessibility-tree extraction order with layout.
+- On a test page whose `tabindex` values reverse five buttons, it reported τ = −1.
+
+`npm run test:exports` audits the eight barrier pages and the fixed copy of each (`benchmark/fixed/`),
+then runs the exported Playwright tests on both. All 9 exported tests failed on the barrier pages and
+all 9 passed on the fixed copies.
+
 ## What changed, and why
 
 | Error | Root cause | Fix |

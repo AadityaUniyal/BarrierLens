@@ -9,7 +9,9 @@ records every key press and where focus went, and reports four kinds of barrier,
 evidence behind it:
 
 - **Keyboard traps.** Found from the focus graph (strongly connected components of Tab and Shift+Tab
-  moves), with the keys that reproduce them.
+  moves). Each trap is replayed from page load in a fresh browser, its key sequence is shortened by
+  delta debugging (ddmin), and it is reported as *proven* only if the short sequence reproduces it
+  3 times out of 3.
 - **Unreachable controls.** Elements that respond to clicks, found through the Chrome DevTools
   Protocol, but that keyboard focus never reaches.
 - **Missing accessible names.** Controls whose computed name is empty.
@@ -18,7 +20,8 @@ evidence behind it:
 Every detector is scored on a labelled corpus that includes accessible negative controls (see
 [Detector accuracy](#detector-accuracy)). The same engine runs as a multi-user web workspace (a queue,
 a worker, live progress, replay and run comparison) and as a GitHub Action that can fail a pull request
-only on new barriers.
+only on new barriers. Findings export as Playwright tests that fail while the barrier exists and pass
+once it is fixed.
 
 It is a development project, not a conformance certification service, and it is not hosted publicly.
 Run it locally, with Docker Compose, or in CI through the Action.
@@ -62,8 +65,9 @@ npm run lint
 npm run test:security   # target policy, auth guard, report integrity, webhook transport
 npm run test:engines    # focus-trap, accessible-name, announcement-gap and state-graph fixture suites
 npm run test:tokens     # WCAG 2.2 AA contrast of every design-token pairing, light and dark
-npm run test:unit       # run diff, focus-cycle rule, reproduction scripts, CI gate policy
+npm run test:unit       # run diff, focus-cycle rule, ddmin, regression-test export, focus-path diagram, walk policy, CI gate
 npm run bench           # detector precision/recall on the labelled corpus (see docs/BENCHMARK.md)
+npm run test:exports    # exported Playwright tests fail on each barrier page and pass on its fixed copy
 npm run build
 ```
 
@@ -80,8 +84,10 @@ The browser check covers the public pages, interactive example, mobile reflow, r
 
 The repository is also a GitHub Action. It audits the pages you list in headless Chromium, with no
 database or API keys, and fails the check on barriers at or above a severity and evidence threshold.
-It writes a job summary, JUnit XML, a JSON report and, optionally, one pull request comment that is
-updated in place. With a `baseline` report, only new findings can fail.
+It writes a job summary, JUnit XML, a JSON report, one Playwright regression-test file per page and,
+optionally, one pull request comment that is updated in place. Traps in the summary come with their
+replay result and a focus-path diagram. With a `baseline` report, only new findings can fail.
+[examples/demo-site](examples/demo-site) is a page with three barriers and a workflow to try it on.
 
 ```yaml
 - uses: AadityaUniyal/BarrierLens@<commit-sha-or-tag>

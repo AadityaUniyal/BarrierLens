@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fixed: Trap: dialog ignores Escape</title>
+<style>body{font:16px/1.5 system-ui;margin:2rem;max-width:40rem}.btn{display:inline-block;padding:.5rem 1rem;border:1px solid #333;border-radius:4px;cursor:pointer;background:#eee}[hidden]{display:none}.dialog{border:2px solid #333;padding:1rem;margin:1rem 0}</style></head><body>
+<main><h1>Newsletter</h1>
+<p><a href="#intro">Read intro</a></p>
+<button id="open">Subscribe</button>
+<div id="dlg" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t" data-bench="trap" hidden>
+  <h2 id="dlg-t">Subscribe</h2>
+  <label>Email <input id="email" type="email"></label>
+  <button id="send">Send</button>
+</div>
+<p><a href="#footer">Footer link</a></p></main>
+<script>
+const dlg=document.getElementById('dlg'),first=document.getElementById('email'),last=document.getElementById('send');
+document.getElementById('open').addEventListener('click',()=>{dlg.hidden=false;first.focus();});
+dlg.addEventListener('keydown',e=>{ if(e.key==='Escape'){ dlg.hidden=true; document.getElementById('open').focus(); return; } if(e.key!=='Tab')return; e.preventDefault(); (document.activeElement===last?first:last).focus(); });
+</script></body></html>
