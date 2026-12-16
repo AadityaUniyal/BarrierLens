@@ -63,3 +63,6 @@ benchmark/results/rules.json
 
 # BarrierLens CI reports
 barrierlens-report/
+
+# Corpus page snapshots stay local: they are third-party content
+data/corpus/snapshots/

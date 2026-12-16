@@ -1,0 +1,261 @@
+{
+  "description": "Public pages for the Phase 8 element corpus. Chosen to cover common UI kits and site types. Raw snapshots are not committed; see data/corpus/README.md. Pages are split by site (registrable domain); 'group' overrides that where two domains share one design system, so it cannot appear on both sides of a split.",
+  "pages": [
+    {
+      "url": "https://getbootstrap.com/docs/5.3/components/dropdowns/",
+      "kind": "component docs",
+      "kit": "Bootstrap"
+    },
+    {
+      "url": "https://getbootstrap.com/docs/5.3/components/navbar/",
+      "kind": "component docs",
+      "kit": "Bootstrap"
+    },
+    {
+      "url": "https://mui.com/material-ui/react-button/",
+      "kind": "component docs",
+      "kit": "Material UI"
+    },
+    {
+      "url": "https://mui.com/material-ui/react-menu/",
+      "kind": "component docs",
+      "kit": "Material UI"
+    },
+    {
+      "url": "https://ant.design/components/button",
+      "kind": "component docs",
+      "kit": "Ant Design"
+    },
+    {
+      "url": "https://ant.design/components/dropdown",
+      "kind": "component docs",
+      "kit": "Ant Design"
+    },
+    {
+      "url": "https://shoelace.style/components/button",
+      "kind": "component docs",
+      "kit": "Shoelace (web components)"
+    },
+    {
+      "url": "https://www.radix-ui.com/primitives/docs/components/dialog",
+      "kind": "component docs",
+      "kit": "Radix"
+    },
+    {
+      "url": "https://headlessui.com/react/menu",
+      "kind": "component docs",
+      "kit": "Headless UI"
+    },
+    {
+      "url": "https://chakra-ui.com/docs/components/button",
+      "kind": "component docs",
+      "kit": "Chakra UI"
+    },
+    {
+      "url": "https://carbondesignsystem.com/components/button/usage/",
+      "kind": "design system",
+      "kit": "Carbon"
+    },
+    {
+      "url": "https://primer.style/product/components/button/",
+      "kind": "design system",
+      "kit": "Primer"
+    },
+    {
+      "url": "https://polaris-react.shopify.com/components/actions/button",
+      "kind": "design system",
+      "kit": "Polaris"
+    },
+    {
+      "url": "https://design-system.service.gov.uk/components/",
+      "kind": "design system",
+      "kit": "GOV.UK Frontend",
+      "group": "gov.uk (GOV.UK Frontend)"
+    },
+    {
+      "url": "https://design-system.service.gov.uk/components/accordion/",
+      "kind": "design system",
+      "kit": "GOV.UK Frontend",
+      "group": "gov.uk (GOV.UK Frontend)"
+    },
+    {
+      "url": "https://designsystem.digital.gov/components/overview/",
+      "kind": "design system",
+      "kit": "USWDS",
+      "group": "USWDS sites"
+    },
+    {
+      "url": "https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/examples/menu-button-links/",
+      "kind": "reference example",
+      "kit": "ARIA APG"
+    },
+    {
+      "url": "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/examples/tabs-automatic/",
+      "kind": "reference example",
+      "kit": "ARIA APG"
+    },
+    {
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Element/button",
+      "kind": "documentation",
+      "kit": "MDN"
+    },
+    {
+      "url": "https://developer.mozilla.org/en-US/",
+      "kind": "documentation home",
+      "kit": "MDN"
+    },
+    {
+      "url": "https://react.dev/",
+      "kind": "framework site",
+      "kit": "React"
+    },
+    {
+      "url": "https://react.dev/learn",
+      "kind": "framework docs",
+      "kit": "React"
+    },
+    {
+      "url": "https://vuejs.org/",
+      "kind": "framework site",
+      "kit": "VitePress"
+    },
+    {
+      "url": "https://svelte.dev/",
+      "kind": "framework site",
+      "kit": "SvelteKit"
+    },
+    {
+      "url": "https://tailwindcss.com/",
+      "kind": "framework site",
+      "kit": "Tailwind"
+    },
+    {
+      "url": "https://nextjs.org/",
+      "kind": "framework site",
+      "kit": "Next.js"
+    },
+    {
+      "url": "https://nodejs.org/en",
+      "kind": "project site",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.python.org/",
+      "kind": "project site",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.python.org/downloads/",
+      "kind": "project site",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.mozilla.org/en-US/",
+      "kind": "organisation site",
+      "kit": "Protocol"
+    },
+    {
+      "url": "https://www.debian.org/",
+      "kind": "project site",
+      "kit": "static HTML"
+    },
+    {
+      "url": "https://www.gnu.org/",
+      "kind": "project site",
+      "kit": "static HTML"
+    },
+    {
+      "url": "https://www.apache.org/",
+      "kind": "organisation site",
+      "kit": "Bootstrap"
+    },
+    {
+      "url": "https://www.gov.uk/",
+      "kind": "government",
+      "kit": "GOV.UK Frontend",
+      "group": "gov.uk (GOV.UK Frontend)"
+    },
+    {
+      "url": "https://www.gov.uk/browse/driving",
+      "kind": "government",
+      "kit": "GOV.UK Frontend",
+      "group": "gov.uk (GOV.UK Frontend)"
+    },
+    {
+      "url": "https://www.usa.gov/",
+      "kind": "government",
+      "kit": "USWDS",
+      "group": "USWDS sites"
+    },
+    {
+      "url": "https://www.canada.ca/en.html",
+      "kind": "government",
+      "kit": "Canada.ca WET"
+    },
+    {
+      "url": "https://www.nasa.gov/",
+      "kind": "government",
+      "kit": "WordPress"
+    },
+    {
+      "url": "https://data.gov/",
+      "kind": "government",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.wikipedia.org/",
+      "kind": "portal",
+      "kit": "custom"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Web_accessibility",
+      "kind": "article",
+      "kit": "MediaWiki"
+    },
+    {
+      "url": "https://archive.org/",
+      "kind": "library",
+      "kit": "web components"
+    },
+    {
+      "url": "https://www.openstreetmap.org/about",
+      "kind": "project site",
+      "kit": "Rails + Bootstrap"
+    },
+    {
+      "url": "https://news.ycombinator.com/",
+      "kind": "forum",
+      "kit": "table layout"
+    },
+    {
+      "url": "https://www.theguardian.com/international",
+      "kind": "news",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.bbc.com/news",
+      "kind": "news",
+      "kit": "custom"
+    },
+    {
+      "url": "https://duckduckgo.com/",
+      "kind": "search",
+      "kit": "custom"
+    },
+    {
+      "url": "https://www.craigslist.org/about/sites",
+      "kind": "listings",
+      "kit": "static HTML"
+    },
+    {
+      "url": "https://www.w3.org/WAI/demos/bad/before/home.html",
+      "kind": "deliberately inaccessible demo",
+      "kit": "static HTML"
+    },
+    {
+      "url": "https://www.w3.org/WAI/demos/bad/after/home.html",
+      "kind": "repaired demo",
+      "kit": "static HTML"
+    }
+  ]
+}
